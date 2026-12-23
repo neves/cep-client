@@ -1,6 +1,9 @@
 name: Publicar demonstração
 
 on:
+  workflow_dispatch:
+  repository_dispatch:
+    types: [cep-atualizado]
   push:
     branches: [main]
     paths:

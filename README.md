@@ -120,3 +120,14 @@ documentação não disparam a publicação.
 O workflow lê o único arquivo `cep-*.bin` da raiz da branch `gh-pages` e valida
 seu cabeçalho e hash durante o build. A publicação usa o artefato gerado pelo
 Actions. Não é preciso enviar os arquivos da página para a branch `gh-pages`.
+
+Após substituir o binário na `gh-pages`, o processo que publica a base pode
+disparar a atualização com uma credencial com permissão de escrita em Contents
+no repositório `neves/cep-client`:
+
+```sh
+gh api --method POST repos/neves/cep-client/dispatches -f event_type=cep-atualizado
+```
+
+Para republicar manualmente, selecione a branch `main` em **Actions → Publicar
+demonstração → Run workflow**.

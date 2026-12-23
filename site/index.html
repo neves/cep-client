@@ -41,7 +41,7 @@
             <small id="tempo-cep" role="status"></small>
           </div>
           <div class="field">
-            <input id="cep" name="cep" autocomplete="off" inputmode="numeric" list="ceps" placeholder="00000-000" aria-describedby="erro-cep mensagem tempo-cep" required>
+            <input id="cep" name="cep" autocomplete="no-autofill" inputmode="numeric" list="ceps" placeholder="00000-000" aria-describedby="erro-cep mensagem tempo-cep" required>
             <datalist id="ceps"></datalist>
             <button id="limpar" hidden type="button" aria-label="Limpar CEP"><svg aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
           </div>
@@ -65,13 +65,13 @@
         </form>
         <form id="por-endereco" autocomplete="off" hidden>
           <label for="municipio">Cidade e UF</label>
-          <input id="municipio" placeholder="Ex. São Paulo · SP" autocomplete="off" list="cidades" required>
+          <input id="municipio" placeholder="Ex. São Paulo · SP" autocomplete="no-autofill" list="cidades" required>
           <datalist id="cidades"></datalist>
           <label for="bairro">Bairro <span>(opcional)</span></label>
-          <input id="bairro" list="bairros" autocomplete="off" placeholder="Todos os bairros">
+          <input id="bairro" list="bairros" autocomplete="no-autofill" placeholder="Todos os bairros">
           <datalist id="bairros"></datalist>
           <label for="via">Logradouro</label>
-          <input id="via" placeholder="Ex. Praça da Sé" autocomplete="off" required>
+          <input id="via" placeholder="Ex. Praça da Sé" autocomplete="no-autofill" required>
           <button class="submit" type="submit">Buscar CEP</button>
         </form>
         <div id="resultados-endereco"></div>
