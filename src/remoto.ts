@@ -1,15 +1,14 @@
-export interface OpcoesCep {
-  /** URL do arquivo CEP1. Também aceita caminhos relativos à página. */
-  url: string | URL;
-  /** Permite personalizar o transporte HTTP. */
-  fetch?: (url: string, init: RequestInit) => Promise<Response>;
-}
-
+import type { OpcoesCep } from "./index.js";
+export type { OpcoesCep } from "./index.js";
 export type Bytes = Uint8Array<ArrayBuffer>;
+
+async function bytes(resposta: Response) {
+  return new Uint8Array(await resposta.arrayBuffer());
+}
 
 export function abrirRemoto(opcoes: OpcoesCep) {
   const url = String(opcoes.url);
-  const obter = opcoes.fetch ?? globalThis.fetch.bind(globalThis);
+  const obter = opcoes.fetch ?? fetch;
   let completo: Bytes | undefined;
   let tamanho: number | undefined;
 
@@ -18,16 +17,16 @@ export function abrirRemoto(opcoes: OpcoesCep) {
     if (completo) return completo.subarray(inicio, fim);
     const faixa = `${inicio}-${fim - 1}`;
     const resposta = await obter(url, { headers: { Range: `bytes=${faixa}` } });
-    if (resposta.status === 200) {
-      const dados = new Uint8Array(await resposta.arrayBuffer());
-      if (dados.length < fim || (tamanho !== undefined && dados.length !== tamanho))
-        throw new Error("Tamanho incorreto do binário de CEP.");
+    const { status } = resposta;
+    if (status !== 200 && status !== 206) throw new Error(`HTTP ${status}`);
+    if (status === 200) {
+      const dados = await bytes(resposta);
+      if (dados.length < fim || (tamanho && dados.length !== tamanho))
+        throw new Error("Tamanho incorreto.");
       tamanho = dados.length;
       completo = dados;
       return dados.subarray(inicio, fim);
     }
-    if (resposta.status !== 206)
-      throw new Error(`Falha ao baixar o binário de CEP (HTTP ${resposta.status}).`);
 
     const intervalo = resposta.headers.get("Content-Range");
     const total = Number(intervalo?.split("/")[1]);
@@ -35,11 +34,11 @@ export function abrirRemoto(opcoes: OpcoesCep) {
       !Number.isSafeInteger(total) ||
       total < fim ||
       intervalo !== `bytes ${faixa}/${total}` ||
-      (tamanho !== undefined && tamanho !== total)
+      (tamanho && tamanho !== total)
     )
-      throw new Error("Content-Range inválido ou inacessível. Verifique o CORS da CDN.");
-    const dados = new Uint8Array(await resposta.arrayBuffer());
-    if (dados.length !== fim - inicio) throw new Error("Intervalo de CEP incompleto.");
+      throw new Error("Content-Range inválido (CORS?).");
+    const dados = await bytes(resposta);
+    if (dados.length !== fim - inicio) throw new Error("Intervalo incompleto.");
     tamanho = total;
     return dados;
   }

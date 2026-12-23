@@ -9,6 +9,7 @@ on:
     paths:
       - 'site/**'
       - 'src/**'
+      - 'tools/**'
       - 'package.json'
       - 'bun.lock'
       - 'tsconfig.json'

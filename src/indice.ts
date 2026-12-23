@@ -1,12 +1,11 @@
+import { primeiro } from "./comum.js";
 import { type abrirRemoto, type Bytes, descompactar } from "./remoto.js";
 
 export const porBloco = 128;
 const cabecalho = 24;
 
-export interface Municipio {
-  municipio: string;
-  uf: string;
-}
+import type { Municipio } from "./index.js";
+export type { Municipio } from "./index.js";
 
 export interface Cidade extends Municipio {
   total: number;
@@ -24,17 +23,6 @@ interface Faixa {
   nacional: number;
   local: number;
   cidade: Cidade;
-}
-
-function primeiro(tamanho: number, atende: (i: number) => boolean) {
-  let a = 0,
-    b = tamanho;
-  while (a < b) {
-    const meio = (a + b) >>> 1;
-    if (atende(meio)) b = meio;
-    else a = meio + 1;
-  }
-  return a;
 }
 
 function decodificar(delta: Bytes, total: number) {

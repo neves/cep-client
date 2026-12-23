@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { criarClienteCep, type OpcoesCep } from "../src/index.js";
+import { criarClienteCep, type OpcoesCep } from "./cep1.js";
 
 // Saída do gerador de cep com três municípios fictícios, 515 CEPs,
 // três formatos de bloco e um anexo de bairro. Não requer a base nacional.

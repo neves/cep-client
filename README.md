@@ -1,7 +1,7 @@
 # cep-client
 
 Consultas de CEP e endereço no navegador a partir de um único arquivo remoto no formato
-`CEP1`. Módulo ESM em TypeScript, sem dependências de execução. Requer `fetch`,
+`CEP3`. Módulo ESM em TypeScript, sem dependências de execução. Requer `fetch`,
 `DecompressionStream("gzip")` e as APIs de streams do navegador.
 
 [Experimente a demonstração](https://neves.github.io/cep-client/) · [Base de CEPs](https://github.com/neves/cep)
@@ -15,13 +15,13 @@ npm install cep-client
 ## Uso
 
 Com o pacote instalado, crie uma instância e reutilize-a entre consultas. A URL abaixo
-é ilustrativa. Substitua-a pela URL pública do binário gerado no projeto [cep](https://github.com/neves/cep).
+é ilustrativa. Substitua-a pela URL pública do arquivo CEP3 da sua CDN.
 
 ```ts
 import { criarClienteCep } from "cep-client";
 
 const cliente = criarClienteCep({
-  url: "https://cdn.example.com/cep-44615070041323adee77.bin",
+  url: "https://cdn.example.com/cep3-3f8eb46ed6c2811013ee.bin",
 });
 
 const endereco = await cliente.buscarCep("01001-000");
@@ -58,15 +58,16 @@ consulta após uma falha. A opção `fetch` permite fornecer um transporte perso
 
 ## Entrega pela CDN
 
-O projeto `cep` gera o arquivo com `mise exec -- bun run demanda`. Use o nome de
-`.tmp/demanda/config.json` (campo `arquivo`) e publique apenas esse `.bin`.
-Binários antigos sem cabeçalho `CEP1` precisam ser regenerados. Ao trocar a base,
-use a nova URL com o hash e recrie o cliente.
+A versão 0.0.2 exige uma base CEP3. Ao migrar da 0.0.1, atualize também a URL.
+Baixe a base na demonstração ou converta a saída CEP1 de `bun run demanda` do
+projeto [cep](https://github.com/neves/cep) neste repositório.
 
-Na primeira consulta o cliente solicita o cabeçalho e os índices. Depois, sugestões de
-CEP e município são locais. O cliente pede blocos de até 128 CEPs ou intervalos contíguos
-para busca inversa. Compartilha pedidos idênticos em andamento e mantém cache em memória.
-Se a CDN responder com o arquivo completo (HTTP 200), ele fica em memória na instância.
+```sh
+mkdir -p .tmp
+bun run convert:cep3 .pages/cep-44615070041323adee77.bin .tmp/cep3.bin
+```
+
+Publique o arquivo convertido em uma URL imutável e recrie o cliente ao mudar a base.
 
 Configure a origem e a CDN para entregar os bytes originais, com `Content-Length`,
 sem aplicar `Content-Encoding`. Para evitar baixar a base inteira, aceite pedidos
@@ -83,6 +84,20 @@ Access-Control-Allow-Headers: Range
 Access-Control-Expose-Headers: Content-Range
 ```
 
+## Organização do CEP3
+
+Publique somente o CEP3 para esse cliente. A consulta exata lê duas entradas
+contíguas do diretório (16 bytes), o índice dos quatro primeiros dígitos e o
+bloco de endereços. Cada entrada contém a assinatura ASCII `CEP3` e uma posição
+uint32 little-endian. As posições 0 a 9999 identificam prefixos, a 10000 indica
+a tabela municipal e a 10001 indica o fim do arquivo. Os intervalos são semiabertos.
+As sugestões percorrem os prefixos em ordem até atingir o limite.
+
+As buscas por nome usam a tabela municipal e carregam sob demanda os metadados,
+o catálogo e os blocos do município escolhido. Consultas em muitos municípios
+podem gerar mais pedidos do que com o índice nacional do CEP1. Sem suporte a
+Range, o cliente recebe e reutiliza o arquivo completo.
+
 ## Desenvolvimento
 
 ```sh
@@ -94,15 +109,15 @@ mise exec -- bun run build
 mise exec -- bun pm pack
 ```
 
-O build gera JavaScript para navegador e declarações TypeScript em `dist/`.
+O build gera `dist/index.js`, `dist/index.min.js` e `dist/index.d.ts`.
 O pacote npm inclui somente a distribuição, o manifesto e este README.
 Para testar antes da publicação, instale o arquivo gerado com
-`bun add /caminho/cep-client-0.0.1.tgz` no projeto consumidor.
+`bun add /caminho/cep-client-0.0.2.tgz` no projeto consumidor.
 
 ## Página de demonstração
 
 O código da página fica em `site/`. Para montar a versão estática, passe um binário
-pronto para o build. É possível [baixar o arquivo da demo](https://neves.github.io/cep-client/cep-44615070041323adee77.bin)
+pronto para o build. É possível [baixar o arquivo da demo](https://raw.githubusercontent.com/neves/cep-client/gh-pages/cep-44615070041323adee77.bin)
 ou usar a saída do gerador do projeto `cep`.
 
 ```sh
@@ -113,12 +128,12 @@ Sirva o conteúdo de `.pages/` por HTTP para testar localmente. Os arquivos da
 demo e a base nacional ficam fora do pacote npm.
 
 O GitHub Actions gera e publica o site quando um push na `main` altera `site/`,
-`src/`, `package.json`, `bun.lock`, `tsconfig.json` ou o próprio workflow
+`src/`, `tools/`, `package.json`, `bun.lock`, `tsconfig.json` ou o próprio workflow
 [`pages.yml`](.github/workflows/pages.yml). Alterações apenas em testes ou
 documentação não disparam a publicação.
 
 O workflow lê o único arquivo `cep-*.bin` da raiz da branch `gh-pages` e valida
-seu cabeçalho e hash durante o build. A publicação usa o artefato gerado pelo
+seu cabeçalho e hash durante o build. A base CEP1 é convertida para CEP3 e recebe um novo nome com o hash da saída. A publicação usa o artefato gerado pelo
 Actions. Não é preciso enviar os arquivos da página para a branch `gh-pages`.
 
 Após substituir o binário na `gh-pages`, o processo que publica a base pode

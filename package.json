@@ -1,11 +1,13 @@
 {
   "name": "cep-client",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "description": "Busca de CEP e endereço no navegador por intervalos HTTP de um binário remoto.",
   "type": "module",
   "sideEffects": false,
   "files": [
-    "dist"
+    "dist/index.js",
+    "dist/index.min.js",
+    "dist/index.d.ts"
   ],
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -16,12 +18,14 @@
     }
   },
   "scripts": {
-    "build": "bun build src/index.ts --target=browser --format=esm --dts --outdir=dist",
-    "fmt": "bun fmt --no-script --print-width=100 src test 'site/**/*.ts' 'site/**/*.css' '*.json'",
-    "lint": "bun lint --no-script src test site && bun check",
+    "build": "bun build src/index.ts --target=browser --format=esm --dts --outdir=dist && bun build src/index.ts --target=browser --format=esm --minify --minify-restructure --entry-naming='[name].min.js' --outdir=dist",
+    "fmt": "bun fmt --no-script --print-width=100 src test tools 'site/**/*.ts' 'site/**/*.css' '*.json'",
+    "lint": "bun lint --no-script src test tools site && bun check",
     "test": "bun test",
     "prepack": "bun run build",
-    "build:site": "bun site/build.ts"
+    "build:site": "bun site/build.ts",
+    "convert:cep3": "bun tools/converter.ts",
+    "compare:cep3": "bun tools/medir.ts"
   },
   "devDependencies": {
     "@fontsource-variable/manrope": "5.3.2",

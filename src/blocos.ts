@@ -1,3 +1,4 @@
+import { cache } from "./comum.js";
 import { type Cidade, type Intervalo, porBloco } from "./indice.js";
 import { type abrirRemoto, type Bytes, descompactar } from "./remoto.js";
 
@@ -44,26 +45,6 @@ async function abrirBloco(bytes: Bytes, tamanho: number) {
   )
     throw new Error("Bloco de endereços inválido.");
   return linhas;
-}
-
-// A promessa compartilha o download entre consultas simultâneas.
-// Uma falha não deve impedir uma nova tentativa.
-function cache<T>(limite: number) {
-  const itens = new Map<string, Promise<T>>();
-  return (chave: string, carregar: () => Promise<T>) => {
-    const encontrado = itens.get(chave);
-    if (encontrado) return encontrado;
-    const pedido = carregar().catch((erro) => {
-      if (itens.get(chave) === pedido) itens.delete(chave);
-      throw erro;
-    });
-    itens.set(chave, pedido);
-    if (itens.size > limite) {
-      const maisAntigo = itens.keys().next();
-      if (!maisAntigo.done) itens.delete(maisAntigo.value);
-    }
-    return pedido;
-  };
 }
 
 export function abrirBlocos(

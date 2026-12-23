@@ -412,7 +412,9 @@ input:focus {
   position: sticky;
   top: 0;
   background: #111d33;
-  font: 650 12px Manrope, sans-serif;
+  font:
+    650 12px Manrope,
+    sans-serif;
   color: #b4c2db;
 }
 .historico :is(th, td) {

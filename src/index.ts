@@ -1,8 +1,28 @@
-import { abrirBlocos, type Registro } from "./blocos.js";
-import { carregarIndice, type Municipio, porBloco } from "./indice.js";
-import { abrirRemoto, type OpcoesCep } from "./remoto.js";
+import { cache, normalizar, validarLimite } from "./comum.js";
+import { abrirEnderecos, inteiro, pesquisar, textoValido } from "./enderecos.js";
+import { type Linha, porBloco } from "./formato.js";
 
-export type { Municipio, OpcoesCep };
+import {
+  assinatura,
+  cabecalho,
+  type Grupo,
+  type Local,
+  nacional,
+  numeros,
+  verificar,
+} from "./regional.js";
+import { abrirRemoto, descompactar } from "./remoto.js";
+export interface OpcoesCep {
+  /** URL do arquivo de CEP. Também aceita caminhos relativos à página. */
+  url: string | URL;
+  /** Permite personalizar o transporte HTTP. */
+  fetch?: (url: string, init: RequestInit) => Promise<Response>;
+}
+
+export interface Municipio {
+  municipio: string;
+  uf: string;
+}
 
 export interface SugestaoCep extends Municipio {
   /** Oito dígitos, preservando zeros à esquerda. */
@@ -29,137 +49,171 @@ export interface ClienteCep {
   buscarEndereco(filtro: FiltroEndereco): Promise<Endereco[]>;
 }
 
-function normalizar(texto: string) {
-  return texto
-    .normalize("NFD")
-    .replace(/\p{M}/gu, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, " ")
-    .trim();
-}
-
-function validarLimite(limite: number) {
-  if (!Number.isSafeInteger(limite) || limite < 1)
-    throw new RangeError("Use um limite inteiro positivo.");
-}
-
-function sugestao({ municipio, uf }: Municipio, cep: number): SugestaoCep {
-  return { municipio, uf, cep: String(cep).padStart(8, "0") };
-}
-
-function endereco(cidade: Municipio, { cep, linha }: Registro): Endereco {
-  const [logradouro, bairro, complemento] = linha;
-  return { ...sugestao(cidade, cep), logradouro, bairro, complemento };
-}
-
-async function abrir(opcoes: OpcoesCep) {
-  const remoto = abrirRemoto(opcoes);
-  const indice = await carregarIndice(remoto);
-  const blocos = abrirBlocos(remoto, indice.cepLocal);
-  const municipios = Array.from(indice.cidades, ([nome, cidade]) => ({
-    chave: normalizar(nome),
-    cidade,
-  }));
-  function encontrar({ municipio, uf }: Municipio) {
-    const nome = `${municipio.trim()} · ${uf.trim().toUpperCase()}`;
-    const chave = normalizar(nome);
-    return indice.cidades.get(nome) ?? municipios.find((m) => m.chave === chave)?.cidade;
+export function criarClienteCep({ url, fetch }: OpcoesCep): ClienteCep {
+  url = String(url).trim();
+  if (!url) throw new TypeError("URL inválida");
+  const remoto = abrirRemoto({ url, fetch });
+  type Segmento = [string, string, number, number, number, number[]];
+  const regioes = cache<Segmento[]>(128),
+    blocos = cache<Linha[]>(128);
+  const tabela = cache<{ local: Local; nome: string; chave: string }[]>(1),
+    locais = cache<Awaited<ReturnType<typeof abrir>>>(8);
+  async function json(a: number, b: number) {
+    verificar(inteiro(a) && inteiro(b) && a >= cabecalho && a < b && b <= remoto.tamanho!);
+    return descompactar(await remoto.ler(a, b)).json();
   }
-  return { ...indice, ...blocos, municipios, encontrar };
-}
-
-/** Crie uma instância por URL e reutilize-a para compartilhar o índice e os blocos. */
-export function criarClienteCep(opcoes: OpcoesCep): ClienteCep {
-  const config = { url: opcoes.url.toString().trim(), fetch: opcoes.fetch };
-  if (!config.url) throw new TypeError("Informe a URL do binário de CEP.");
-  let pendente: ReturnType<typeof abrir> | undefined;
-  function carregar() {
-    pendente ??= abrir(config).catch((erro) => {
-      pendente = undefined;
-      throw erro;
+  // Duas entradas vizinhas dão os limites e confirmam a versão sem outro pedido.
+  async function diretorio(de: number, ate: number) {
+    const bytes = await remoto.ler(de * 8, (ate + 1) * 8);
+    const view = new DataView(bytes.buffer, bytes.byteOffset);
+    const pos: number[] = [];
+    for (let i = 0; i < bytes.length; i += 8) {
+      const p = view.getUint32(i + 4, true);
+      verificar(
+        view.getUint32(i) === assinatura && p >= (pos.at(-1) ?? cabecalho) && p <= remoto.tamanho!,
+      );
+      pos.push(p);
+    }
+    return pos;
+  }
+  function municipios() {
+    return tabela("", async () => {
+      const [a, b] = await diretorio(nacional, nacional + 1);
+      verificar(b === remoto.tamanho);
+      const lista: Local[] = await json(a, b);
+      verificar(Array.isArray(lista) && lista.every(([m, u]) => textoValido(m) && textoValido(u)));
+      return lista.map((local) => {
+        const nome = local[0] + " · " + local[1];
+        return { local, nome, chave: normalizar(nome) };
+      });
     });
-    return pendente;
+  }
+  async function abrir([municipio, uf, offset, a, b, meta, fim]: Local) {
+    const [sizes, deltas]: [number[], string] = await json(meta, fim);
+    const pos: number[] = [];
+    verificar(inteiro(a, 0) && inteiro(b) && a < b && b < a + sizes.length && offset >= cabecalho);
+    pos[a] = offset;
+    for (const n of sizes) {
+      verificar(inteiro(n));
+      pos.push(pos.at(-1)! + n);
+    }
+    verificar(pos.at(-1)! <= meta);
+    const ceps = Array.from(numeros(deltas, 0));
+    verificar(Math.ceil(ceps.length / porBloco) === b - a);
+    return {
+      m: { dados: { municipio, uf }, a, b, fim: pos.length - 1, ceps },
+      api: abrirEnderecos(remoto, pos, verificar),
+    };
+  }
+  async function cidade({ municipio, uf }: Municipio) {
+    const nome = municipio.trim() + " · " + uf.trim().toUpperCase(),
+      q = normalizar(nome);
+    const lista = await municipios();
+    const c = lista.find((m) => m.nome === nome) ?? lista.find((m) => m.chave === q);
+    if (c) return locais(String(c.local[2]), () => abrir(c.local));
+  }
+  function consultar(texto: string, limite: 0): Promise<Endereco[]>;
+  function consultar(texto: string, limite: number): Promise<SugestaoCep[]>;
+  async function consultar(texto: string, limite: number) {
+    if (
+      !textoValido(texto) ||
+      !(limite ? /^(?:\d{1,5}|\d{5}-?\d{0,3})$/ : /^\d{5}-?\d{3}$/).test(texto)
+    )
+      throw new TypeError("CEP inválido");
+    const q = texto.replace("-", ""),
+      min = +q.padEnd(8, "0"),
+      max = +q.padEnd(8, "9");
+    const de = Math.floor(min / nacional),
+      ate = Math.floor(max / nacional) + 1;
+    const lista: SugestaoCep[] = [];
+    const pos = ate - de > 1 ? await diretorio(de, ate) : undefined;
+    for (let p = de; p < ate; p++) {
+      if (pos && pos[p - de] === pos[p - de + 1]) continue;
+      const grupos = await regioes(String(p), async () => {
+        const [a, b] = pos ? [pos[p - de], pos[p - de + 1]] : await diretorio(p, p + 1);
+        if (a === b) return [];
+        const dados: Grupo[] = await json(a, b);
+        verificar(
+          Array.isArray(dados) &&
+            dados.every(
+              ([m, u, x, n, i, d]) =>
+                textoValido(m) &&
+                textoValido(u) &&
+                inteiro(x) &&
+                inteiro(n) &&
+                inteiro(i, 0) &&
+                textoValido(d),
+            ),
+        );
+        return dados.map(([m, u, x, n, i, d]): Segmento => {
+          const ceps = Array.from(numeros(d, p * nacional - 1));
+          verificar(
+            ceps.length > 0 && ceps.at(-1)! < (p + 1) * nacional && i + ceps.length <= porBloco,
+          );
+          return [m, u, x, n, i, ceps];
+        });
+      });
+      for (const [municipio, uf, x, n, linha, ceps] of grupos) {
+        let i = linha;
+        for (const numero of ceps) {
+          if (numero > max) return lista;
+          if (numero >= min) {
+            const item = { municipio, uf, cep: String(numero).padStart(8, "0") };
+            if (!limite) {
+              const rows = await blocos(String(x), async () => {
+                const r: Linha[] = await json(x, x + n);
+                verificar(
+                  Array.isArray(r) &&
+                    r.every(
+                      (l) =>
+                        Array.isArray(l) &&
+                        l.length === 3 &&
+                        l.every((c) => c === null || typeof c === "string"),
+                    ),
+                );
+                return r;
+              });
+              verificar(i < rows.length);
+              const [logradouro, bairro, complemento] = rows[i];
+              return [{ ...item, logradouro, bairro, complemento }];
+            }
+            lista.push(item);
+            if (lista.length === limite) return lista;
+          }
+          i++;
+        }
+      }
+    }
+    return lista;
   }
   return {
     async buscarCep(cep) {
-      if (typeof cep !== "string" || !/^\d{5}-?\d{3}$/.test(cep))
-        throw new TypeError("Informe o CEP com oito dígitos, com ou sem hífen.");
-      const numero = Number(cep.replace("-", ""));
-      const api = await carregar();
-      const i = api.inicio(numero);
-      if (api.ceps[i] !== numero) return null;
-      const { cidade, local } = api.localizar(i);
-      const bloco = Math.floor(local / porBloco);
-      const linhas = await api.faixa(cidade, bloco, bloco);
-      return endereco(cidade, linhas[local % porBloco]);
+      return (await consultar(cep, 0))[0] ?? null;
     },
     async sugerirCeps(prefixo, limite = 8) {
       validarLimite(limite);
-      if (typeof prefixo !== "string" || !/^(?:\d{1,5}|\d{5}-?\d{0,3})$/.test(prefixo))
-        throw new TypeError("Informe de um a oito dígitos.");
-      const digitos = prefixo.replace("-", "");
-      const escala = 10 ** (8 - digitos.length),
-        a = Number(digitos) * escala;
-      const api = await carregar();
-      const lista: SugestaoCep[] = [];
-      for (
-        let i = api.inicio(a);
-        i < api.ceps.length && api.ceps[i] < a + escala && lista.length < limite;
-        i++
-      )
-        lista.push(sugestao(api.localizar(i).cidade, api.ceps[i]));
-      return lista;
+      return consultar(prefixo, limite);
     },
     async buscarMunicipios(prefixo, limite = 8) {
       validarLimite(limite);
       const q = normalizar(prefixo);
       if (!q) return [];
-      const api = await carregar();
-      return api.municipios
+      return (await municipios())
         .filter((m) => m.chave.startsWith(q))
-        .sort((a, b) => a.chave.length - b.chave.length)
         .slice(0, limite)
-        .map(({ cidade: { municipio, uf } }) => ({ municipio, uf }));
+        .map(({ local: [municipio, uf] }) => ({ municipio, uf }));
     },
-    async listarBairros(local) {
-      const api = await carregar();
-      const cidade = api.encontrar(local);
-      if (!cidade) return [];
-      return (await api.rotas(cidade)).map(([nome]) => nome);
+    async listarBairros(c) {
+      const local = await cidade(c);
+      return local ? (await local.api.rotas(local.m)).map(([nome]) => nome) : [];
     },
-    async buscarEndereco({ municipio, uf, bairro, logradouro, limite = 8 }) {
+    async buscarEndereco(f) {
+      const { limite = 8, bairro, logradouro } = f;
       validarLimite(limite);
       const q = normalizar(logradouro);
       if (!q) return [];
-      const api = await carregar();
-      const cidade = api.encontrar({ municipio, uf });
-      if (!cidade) return [];
-      let nome: string | undefined;
-      if (bairro !== undefined) {
-        const rotas = await api.rotas(cidade);
-        const chave = normalizar(bairro);
-        nome =
-          rotas.find(([b]) => b === bairro)?.[0] ??
-          rotas.find(([b]) => normalizar(b) === chave)?.[0];
-        if (nome === undefined) return [];
-      }
-      const termos = q.split(" ");
-      const exatos: Endereco[] = [],
-        outros: Endereco[] = [];
-      for (const r of await api.enderecos(cidade, nome)) {
-        const [rua, distrito, complemento] = r.linha;
-        if (!rua?.trim()) continue;
-        if (normalizar(rua) === q) {
-          exatos.push(endereco(cidade, r));
-          if (exatos.length === limite) break;
-        } else if (!exatos.length && outros.length < limite) {
-          const chave = normalizar(
-            [rua, distrito, complemento, String(r.cep).padStart(8, "0")].join(" "),
-          );
-          if (termos.every((t) => chave.includes(t))) outros.push(endereco(cidade, r));
-        }
-      }
-      return exatos.length ? exatos : outros;
+      const local = await cidade(f);
+      return local ? pesquisar(local.api, local.m, q, bairro, limite) : [];
     },
   };
 }
