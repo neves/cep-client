@@ -202,7 +202,7 @@ mise exec -- bun pm pack
 O build gera `dist/index.js`, `dist/index.min.js` e `dist/index.d.ts`.
 O pacote npm inclui somente a distribuição, o manifesto e este README.
 Para testar antes da publicação, instale o arquivo gerado com
-`bun add /caminho/cep-client-0.1.0.tgz` no projeto consumidor.
+`bun add /caminho/cep-client-0.0.5.tgz` no projeto consumidor.
 
 ## Página de demonstração
 
