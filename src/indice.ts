@@ -1,5 +1,6 @@
+import { lerDeltas } from "./deltas.js";
 import { primeiro } from "./comum.js";
-import { type abrirRemoto, type Bytes, descompactar } from "./remoto.js";
+import { type abrirRemoto, descompactar } from "./remoto.js";
 
 export const porBloco = 128;
 const cabecalho = 24;
@@ -23,29 +24,6 @@ interface Faixa {
   nacional: number;
   local: number;
   cidade: Cidade;
-}
-
-function decodificar(delta: Bytes, total: number) {
-  const ceps = new Uint32Array(total);
-  let i = 0,
-    cep = 0,
-    salto = 0,
-    fator = 1;
-  for (const byte of delta) {
-    salto += (byte & 127) * fator;
-    if (byte & 128) {
-      fator *= 128;
-      if (fator > 128 ** 3) throw new Error("Delta de CEP inválido.");
-      continue;
-    }
-    cep += salto;
-    if (!salto || cep >= 1e8) throw new Error("Ordem de CEPs inválida.");
-    ceps[i++] = cep;
-    salto = 0;
-    fator = 1;
-  }
-  if (fator !== 1 || i !== total) throw new Error("Índice de CEPs incompleto.");
-  return ceps;
 }
 
 function lerCidades(texto: string, ceps: Uint32Array) {
@@ -125,7 +103,10 @@ export async function carregarIndice(remoto: ReturnType<typeof abrirRemoto>) {
   const indice = await remoto.ler(cabecalho, inicio);
   const saltos = await descompactar(indice.subarray(0, delta)).arrayBuffer();
   if (saltos.byteLength < total) throw new Error("Índice de CEPs truncado.");
-  const ceps = decodificar(new Uint8Array(saltos), total);
+  const ceps = new Uint32Array(total);
+  lerDeltas(new Uint8Array(saltos), total, (cep, i) => {
+    ceps[i] = cep;
+  });
   const nomes = await descompactar(indice.subarray(delta, municipios)).text();
   const { cidades, faixas } = lerCidades(nomes, ceps);
   const posicoes = await descompactar(indice.subarray(municipios)).arrayBuffer();

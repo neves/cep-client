@@ -1,3 +1,4 @@
+export { criarClienteExists } from "./exists.js";
 import { cache, normalizar, validarLimite } from "./comum.js";
 import { abrirEnderecos, inteiro, pesquisar, textoValido } from "./enderecos.js";
 import { type Linha, linhaValida, porBloco } from "./formato.js";
@@ -22,6 +23,26 @@ export interface OpcoesCep {
 export interface Municipio {
   municipio: string;
   uf: string;
+  codigoIbge?: number;
+  ddd?: number;
+}
+
+function dadosMunicipio(
+  municipio: string,
+  uf: string,
+  codigoIbge?: number,
+  ddd?: number,
+): Municipio {
+  if (codigoIbge === undefined && ddd === undefined) return { municipio, uf };
+  verificar(
+    Number.isInteger(codigoIbge) &&
+      Number.isInteger(ddd) &&
+      codigoIbge! >= 1000000 &&
+      codigoIbge! <= 9999999 &&
+      ddd! >= 10 &&
+      ddd! <= 99,
+  );
+  return { municipio, uf, codigoIbge, ddd };
 }
 
 export interface SugestaoCep extends Municipio {
@@ -52,7 +73,7 @@ export function criarClienteCep({ url, fetch }: OpcoesCep): ClienteCep {
   url = String(url).trim();
   if (!url) throw new TypeError("URL inválida");
   const remoto = abrirRemoto({ url, fetch });
-  type Segmento = [string, string, number, number, number, number[]];
+  type Segmento = [Municipio, number, number, number, number[]];
   const regioes = cache<Segmento[]>(128),
     blocos = cache<Linha[]>(128);
   const tabela = cache<{ local: Local; nome: string; chave: string }[]>(1),
@@ -87,7 +108,7 @@ export function criarClienteCep({ url, fetch }: OpcoesCep): ClienteCep {
       });
     });
   }
-  async function abrir([municipio, uf, offset, a, b, meta, fim]: Local) {
+  async function abrir([municipio, uf, offset, a, b, meta, fim, ibge, ddd]: Local) {
     const [sizes, deltas]: [number[], string] = await json(meta, fim);
     const pos: number[] = [];
     verificar(inteiro(a, 0) && inteiro(b) && a < b && b < a + sizes.length && offset >= cabecalho);
@@ -100,7 +121,7 @@ export function criarClienteCep({ url, fetch }: OpcoesCep): ClienteCep {
     const ceps = Array.from(numeros(deltas, 0));
     verificar(Math.ceil(ceps.length / porBloco) === b - a);
     return {
-      m: { dados: { municipio, uf }, a, b, fim: pos.length - 1, ceps },
+      m: { dados: dadosMunicipio(municipio, uf, ibge, ddd), a, b, fim: pos.length - 1, ceps },
       api: abrirEnderecos(remoto, pos, verificar),
     };
   }
@@ -144,20 +165,20 @@ export function criarClienteCep({ url, fetch }: OpcoesCep): ClienteCep {
                 textoValido(d),
             ),
         );
-        return dados.map(([m, u, x, n, i, d]): Segmento => {
+        return dados.map(([m, u, x, n, i, d, ibge, ddd]): Segmento => {
           const ceps = Array.from(numeros(d, p * nacional - 1));
           verificar(
             ceps.length > 0 && ceps.at(-1)! < (p + 1) * nacional && i + ceps.length <= porBloco,
           );
-          return [m, u, x, n, i, ceps];
+          return [dadosMunicipio(m, u, ibge, ddd), x, n, i, ceps];
         });
       });
-      for (const [municipio, uf, x, n, linha, ceps] of grupos) {
+      for (const [cidade, x, n, linha, ceps] of grupos) {
         let i = linha;
         for (const numero of ceps) {
           if (numero > max) return lista;
           if (numero >= min) {
-            const item = { municipio, uf, cep: String(numero).padStart(8, "0") };
+            const item = { ...cidade, cep: String(numero).padStart(8, "0") };
             if (!limite) {
               const rows = await blocos(String(x), async () => {
                 const r: Linha[] = await json(x, x + n);
@@ -192,7 +213,7 @@ export function criarClienteCep({ url, fetch }: OpcoesCep): ClienteCep {
       return (await municipios())
         .filter((m) => m.chave.startsWith(q))
         .slice(0, limite)
-        .map(({ local: [municipio, uf] }) => ({ municipio, uf }));
+        .map(({ local }) => dadosMunicipio(local[0], local[1], local[7], local[8]));
     },
     async listarBairros(c) {
       const local = await cidade(c);

@@ -110,7 +110,7 @@ function erroCep(texto = "") {
 function preencher(endereco?: Endereco) {
   for (const campo of campos) {
     const valor = endereco?.[campo.name as keyof Endereco];
-    campo.value = valor ?? "";
+    campo.value = String(valor ?? "");
     campo.title = campo.value;
     campo.placeholder = endereco ? "Não informado" : "—";
   }
@@ -120,7 +120,12 @@ function mostrar(r: Endereco) {
   preencher(r);
   el("codigo").textContent = formatar(r.cep);
   el("rua").textContent = r.logradouro || r.municipio;
-  el("local").textContent = [r.bairro, r.logradouro ? cidadeUf(r) : r.uf]
+  el("local").textContent = [
+    r.bairro,
+    r.logradouro ? cidadeUf(r) : r.uf,
+    r.codigoIbge && "IBGE " + r.codigoIbge,
+    r.ddd && "DDD " + r.ddd,
+  ]
     .filter(Boolean)
     .join(" · ");
   resultado.hidden = false;

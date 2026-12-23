@@ -1,3 +1,4 @@
+import { salvarExists } from "../tools/exists.js";
 import { nacional } from "../src/regional.js";
 import { converter } from "../tools/cep2.js";
 import { regionalizar } from "../tools/cep3.js";
@@ -29,6 +30,7 @@ const nome =
   "cep3-" + new Bun.CryptoHasher("sha256").update(dados).digest("hex").slice(0, 20) + ".bin";
 const outdir = ".pages";
 await mkdir(outdir, { recursive: true });
+await salvarExists(original, outdir);
 const build = await Bun.build({
   entrypoints: ["site/main.ts"],
   target: "browser",

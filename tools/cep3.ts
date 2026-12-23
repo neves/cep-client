@@ -1,3 +1,4 @@
+import catalogo from "./municipios.json";
 import { type Indice, porBloco } from "../src/formato.js";
 import {
   cabecalho,
@@ -17,7 +18,10 @@ function delta(d: number) {
   return s;
 }
 // Reutiliza os blocos e catálogos físicos do CEP2 sem duplicar os endereços.
-export async function regionalizar(bin: Bytes) {
+export async function regionalizar(
+  bin: Bytes,
+  municipios: Record<string, number[]> | null = catalogo,
+) {
   const view = new DataView(bin.buffer, bin.byteOffset);
   const inicio = view.getUint32(8, true);
   if (view.getUint32(0) !== 0x43455032 || view.getUint32(4, true) !== bin.length)
@@ -25,6 +29,14 @@ export async function regionalizar(bin: Bytes) {
   const [sizes, cidades, faixas]: Indice = JSON.parse(
     new TextDecoder().decode(Bun.gunzipSync(bin.subarray(12, inicio))),
   );
+  const codigos = cidades.map(([nome, uf]): [] | [number, number] => {
+    if (!municipios) return [];
+    const chave = nome + " · " + uf;
+    const [ibge, ddd] = municipios[chave] ?? [];
+    if (!Number.isInteger(ibge) || !Number.isInteger(ddd))
+      throw new Error("Códigos ausentes para " + chave);
+    return [ibge, ddd];
+  });
   const pos = [cabecalho];
   for (const n of sizes) pos.push(pos.at(-1)! + n);
   const diretorio = new DataView(new ArrayBuffer(cabecalho));
@@ -49,7 +61,7 @@ export async function regionalizar(bin: Bytes) {
       local.anterior = n;
       const grupos = prefixos[Math.floor(n / nacional)];
       if (grupos.at(-1)?.[2] !== pos[bloco])
-        grupos.push([nome, uf, pos[bloco], sizes[bloco], i % porBloco, ""]);
+        grupos.push([nome, uf, pos[bloco], sizes[bloco], i % porBloco, "", ...codigos[id]]);
       const grupo = grupos.at(-1)!;
       grupo[5] += delta(grupo[5] ? n - cep : (n % nacional) + 1);
       cep = n;
@@ -58,7 +70,7 @@ export async function regionalizar(bin: Bytes) {
   const tabela: Local[] = cidades.map(([nome, uf, a, b], i) => {
     const meta = cursor;
     adicionar([sizes.slice(a, cidades[i + 1]?.[2]), locais[i].deltas]);
-    return [nome, uf, pos[a], a, b, meta, cursor];
+    return [nome, uf, pos[a], a, b, meta, cursor, ...codigos[i]];
   });
   for (let p = 0; p <= nacional + 1; p++) {
     if (cursor > 0xffffffff) throw new Error("CEP3 excede 4 GiB.");

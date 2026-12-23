@@ -8,6 +8,8 @@ export type Grupo = [
   bytes: number,
   linha: number,
   deltas: string,
+  codigoIbge?: number,
+  ddd?: number,
 ];
 export type Local = [
   municipio: string,
@@ -17,6 +19,8 @@ export type Local = [
   catalogo: number,
   meta: number,
   fim: number,
+  codigoIbge?: number,
+  ddd?: number,
 ];
 export function verificar(ok: boolean) {
   if (!ok) throw new Error("CEP3 inválido.");

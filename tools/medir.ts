@@ -53,7 +53,10 @@ let total = 0;
 async function comparar<T>(consulta: (cliente: ClienteCep) => Promise<T>) {
   const esperado = await consulta(antes.cliente);
   const obtido = await consulta(depois.cliente);
-  if (!Bun.deepEquals(esperado, obtido))
+  const comum = JSON.parse(
+    JSON.stringify(obtido, (k, v) => (k === "codigoIbge" || k === "ddd" ? undefined : v)),
+  );
+  if (!Bun.deepEquals(esperado, comum))
     throw new Error(
       `Divergência na consulta ${total + 1}: ${JSON.stringify([esperado, obtido]).slice(0, 500)}`,
     );

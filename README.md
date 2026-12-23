@@ -12,6 +12,41 @@ Consultas de CEP e endereço no navegador a partir de um único arquivo remoto n
 npm install cep-client
 ```
 
+## Verificar se um CEP existe
+
+```ts
+import { criarClienteExists } from "cep-client/exists";
+
+const { exists } = criarClienteExists({ url: "/exists-60c5f55460c9e7590ad5.bin" });
+await exists("01001-000"); // true
+await exists("00000000"); // false
+```
+
+O módulo independente `dist/exists.min.js` tem menos de 1.000 bytes sem compressão.
+Use a mesma instância durante a sessão. A primeira consulta válida baixa o índice
+CEX1 inteiro. Chamadas simultâneas compartilham o download. As seguintes consultam
+os deltas em memória com um ponto de acesso a cada 64 CEPs. Com 1.623.192 CEPs,
+os dados e as duas tabelas ocupam 1.864.905 bytes, sem contar objetos do JavaScript.
+A busca binária seleciona o bloco e a leitura percorre até 63 deltas.
+Uma falha permite nova tentativa na próxima
+consulta. Entradas fora de `00000000` ou `00000-000` geram `TypeError`.
+
+Para medir o módulo compilado, execute `mise exec -- bun tools/benchmark-exists.ts caminho/exists.bin`.
+O teste usa a mediana de nove rodadas após duas de aquecimento, sem rede, com
+50.000 CEPs existentes e 50.000 ausentes. Para comparar versões, acrescente os
+caminhos dos módulos JavaScript ao comando.
+
+O build do site gera o índice. Para gerar apenas os dados de existência, execute
+`mise exec -- bun run build:exists caminho/cep-<hash>.bin .tmp` com uma base CEP1.
+Substitua o nome do exemplo pelo arquivo gerado. O formato CEX1 contém a assinatura
+ASCII, a quantidade de CEPs em uint32 little-endian e os deltas positivos em ULEB128.
+
+Configure o servidor para entregar a variante `.bin.br` com `Content-Encoding: br`
+quando o navegador aceitar Brotli e o `.bin` original nos demais casos. Use
+`Vary: Accept-Encoding` e `Cache-Control: public, max-age=31536000, immutable, no-transform`.
+O cliente sempre pede a URL `.bin` e o navegador descomprime a resposta.
+Em hospedagem sem negociação, sirva o `.bin` diretamente. Para outra origem, habilite CORS.
+
 ## Uso
 
 Com o pacote instalado, crie uma instância e reutilize-a entre consultas. A URL abaixo
@@ -26,7 +61,7 @@ const cliente = criarClienteCep({
 
 const endereco = await cliente.buscarCep("01001-000");
 // { cep: "01001000", municipio: "São Paulo", uf: "SP",
-//   logradouro: "Praça da Sé", bairro: "Sé" }
+//   codigoIbge: 3550308, ddd: 11, logradouro: "Praça da Sé", bairro: "Sé" }
 
 const sugestoes = await cliente.sugerirCeps("01001", 5);
 const cidades = await cliente.buscarMunicipios("sao paulo");
@@ -65,6 +100,14 @@ projeto [cep](https://github.com/neves/cep) neste repositório.
 mkdir -p .tmp
 bun run convert:cep3 .pages/cep-44615070041323adee77.bin .tmp/cep3.bin
 ```
+
+Os métodos `buscarCep`, `sugerirCeps`, `buscarMunicipios` e `buscarEndereco` retornam
+`codigoIbge` (sete dígitos) e `ddd` (dois dígitos) como números. Ambos ficam ausentes
+em bases CEP3 antigas. A consulta por CEP lê os códigos no próprio índice regional.
+
+A conversão usa `tools/municipios.json`. Para atualizar o catálogo, execute
+`mise exec -- bun tools/catalogo.ts ../cep/dados/cep.sqlite` antes da conversão.
+A geração falha se faltar algum município da base.
 
 Na versão 0.0.4, o campo `complemento` foi removido de `Endereco` e da busca por endereço.
 O cliente ainda lê arquivos CEP3 antigos, ignorando esse campo. Os novos

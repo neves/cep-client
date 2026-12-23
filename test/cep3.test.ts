@@ -6,10 +6,10 @@ import { regionalizar } from "../tools/cep3.js";
 
 const original = await Bun.file(new URL("./amostra.bin", import.meta.url)).bytes();
 const anterior = await converter(original);
-const bin = await regionalizar(anterior);
+const bin = await regionalizar(anterior, null);
 const url = "cep3.bin";
 const sp = { municipio: "São Paulo", uf: "SP" };
-function simular(falha = 0) {
+function simular(falha = 0, dados = bin) {
   const pedidos: number[] = [];
   const cliente = criarClienteCep({
     url,
@@ -17,12 +17,12 @@ function simular(falha = 0) {
       const headers = new Headers(init.headers);
       expect(headers.get("Accept-Encoding")).toBe("identity");
       const [, a, b] = /^bytes=(\d+)-(\d+)$/.exec(headers.get("Range")!)!;
-      const parte = bin.slice(+a, +b + 1);
+      const parte = dados.slice(+a, +b + 1);
       pedidos.push(parte.length);
       if (pedidos.length === falha) return new Response(null, { status: 503 });
       return new Response(parte, {
         status: 206,
-        headers: { "Content-Range": `bytes ${a}-${b}/${bin.length}` },
+        headers: { "Content-Range": `bytes ${a}-${b}/${dados.length}` },
       });
     },
   });
@@ -95,4 +95,24 @@ test("CEP3 omite o complemento nas duas buscas e não o usa como termo", async (
     endereco,
   ]);
   expect(await cliente.buscarEndereco({ ...sp, logradouro: "numero 512" })).toEqual([]);
+});
+
+test("CEP3 inclui IBGE e DDD nas buscas e sugestões sem pedidos extras", async () => {
+  const dados = await regionalizar(anterior, {
+    "São Paulo · SP": [3550308, 11],
+    "Vila Nova · PR": [4100001, 41],
+    "Vila Nova · MG": [3100001, 31],
+  });
+  const { cliente, pedidos } = simular(0, dados);
+  const cidade = { ...sp, codigoIbge: 3550308, ddd: 11 };
+  const sugestao = { ...cidade, cep: "01001000" };
+  const endereco = { ...sugestao, logradouro: "Praça da Sé", bairro: "Sé" };
+  expect(await cliente.buscarCep(sugestao.cep)).toEqual(endereco);
+  expect(pedidos.length).toBe(3);
+  expect(await cliente.sugerirCeps("01001", 1)).toEqual([sugestao]);
+  expect(await cliente.buscarMunicipios("sao paulo")).toEqual([cidade]);
+  expect(await cliente.buscarEndereco({ ...sp, bairro: "Sé", logradouro: "Praça da Sé" })).toEqual([
+    endereco,
+  ]);
+  await expect(regionalizar(anterior, {})).rejects.toThrow("Códigos ausentes");
 });

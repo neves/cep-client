@@ -7,7 +7,9 @@
   "files": [
     "dist/index.js",
     "dist/index.min.js",
-    "dist/index.d.ts"
+    "dist/index.d.ts",
+    "dist/exists.min.js",
+    "dist/exists.d.ts"
   ],
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -15,17 +17,22 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./exists": {
+      "types": "./dist/exists.d.ts",
+      "import": "./dist/exists.min.js"
     }
   },
   "scripts": {
-    "build": "bun build src/index.ts --target=browser --format=esm --dts --outdir=dist && bun build src/index.ts --target=browser --format=esm --minify --minify-restructure --entry-naming='[name].min.js' --outdir=dist",
+    "build": "bun build src/index.ts --target=browser --format=esm --dts --outdir=dist && bun build src/index.ts src/exists.ts --target=browser --format=esm --minify --minify-restructure --entry-naming='[name].min.js' --outdir=dist && bun tools/check-size.ts",
     "fmt": "bun fmt --no-script --print-width=100 src test tools 'site/**/*.ts' 'site/**/*.css' '*.json'",
     "lint": "bun lint --no-script src test tools site && bun check",
     "test": "bun test",
     "prepack": "bun run build",
     "build:site": "bun site/build.ts",
     "convert:cep3": "bun tools/converter.ts",
-    "compare:cep3": "bun tools/medir.ts"
+    "compare:cep3": "bun tools/medir.ts",
+    "build:exists": "bun tools/exists.ts"
   },
   "devDependencies": {
     "@fontsource-variable/manrope": "5.3.2",
