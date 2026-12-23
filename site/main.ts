@@ -12,6 +12,7 @@ const campos = document.querySelectorAll<HTMLInputElement>("#por-cep .endereco i
 const municipio = el<HTMLInputElement>("municipio");
 const bairro = el<HTMLInputElement>("bairro");
 const via = el<HTMLInputElement>("via");
+const tempoCep = el("tempo-cep");
 const mensagem = el("mensagem");
 const lista = el("lista");
 const resultado = el("resultado");
@@ -65,6 +66,7 @@ function limpar() {
   preencher();
   ceps.replaceChildren();
   lista.replaceChildren();
+  tempoCep.textContent = "";
   mensagem.textContent = "";
   resultado.hidden = true;
   return ++revisao;
@@ -84,9 +86,10 @@ function consultar(acao: (id: number) => Promise<void>, atraso = 0) {
   }, atraso);
 }
 
-function duracao(tipo: string, inicio: number) {
+function mostrarDuracao(tipo: string, inicio: number) {
   const ms = (performance.now() - inicio).toLocaleString("pt-BR", { maximumFractionDigits: 2 });
-  return `${tipo} em ${ms} ms`;
+  mensagem.textContent = "";
+  tempoCep.textContent = `${tipo} em ${ms} ms`;
 }
 
 function buscarCep(valor: string) {
@@ -109,13 +112,13 @@ function buscarCep(valor: string) {
       if (n.length === 8) {
         const r = await cliente.buscarCep(n);
         if (id !== revisao) return;
-        mensagem.textContent = duracao("Consulta", inicio);
+        mostrarDuracao("Consulta", inicio);
         if (r) mostrar(r);
         else erroCep("CEP não encontrado. Confira os oito dígitos.");
       } else {
         const sugestoes = await cepDataSource(n);
         if (id !== revisao) return;
-        mensagem.textContent = duracao("Sugestões", inicio);
+        mostrarDuracao("Sugestões", inicio);
         ceps.replaceChildren(...sugestoes);
         if (!sugestoes.length) erroCep("Nenhum CEP começa com esses dígitos.");
       }

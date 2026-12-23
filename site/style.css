@@ -323,8 +323,17 @@ input:focus {
   font-size: 14px;
   color: var(--gray);
 }
-#sugestoes #mensagem:not(:empty) {
-  margin-top: 6px;
+.rotulo-cep {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin: 15px 0 9px;
+}
+.rotulo-cep label {
+  margin: 0;
+}
+#tempo-cep {
+  color: var(--gray);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
