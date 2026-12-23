@@ -22,8 +22,25 @@ await exists("01001-000"); // true
 await exists("00000000"); // false
 ```
 
+Para a CLI e o SDK, use a URL nacional acima. Para carregar apenas as regiões
+consultadas no navegador, passe uma string com o marcador literal `{prefix}`.
+
+```ts
+const regional = criarClienteExists({
+  url: "/exists-60c5f55460c9e7590ad5/{prefix}.bin",
+});
+await regional.exists("01001-000"); // baixa 01.bin
+await regional.exists("01310-100"); // reutiliza 01.bin
+await regional.exists("20040-020"); // baixa 20.bin
+```
+
+O build gera o arquivo nacional e uma pasta com o mesmo hash. Publique os arquivos
+de 00 a 99 para o modo regional. Prefixos vazios têm um cabeçalho válido e retornam
+`false`. Falhas de rede rejeitam a consulta e permitem nova tentativa.
+Cada instância mantém em memória apenas os prefixos que já carregou.
+
 O módulo independente `dist/exists.min.js` tem menos de 1.000 bytes sem compressão.
-Use a mesma instância durante a sessão. A primeira consulta válida baixa o índice
+Use a mesma instância durante a sessão. No modo nacional, a primeira consulta válida baixa o índice
 CEX1 inteiro. Chamadas simultâneas compartilham o download. As seguintes consultam
 os deltas em memória com um ponto de acesso a cada 64 CEPs. Com 1.623.192 CEPs,
 os dados e as duas tabelas ocupam 1.864.905 bytes, sem contar objetos do JavaScript.
@@ -46,6 +63,34 @@ quando o navegador aceitar Brotli e o `.bin` original nos demais casos. Use
 `Vary: Accept-Encoding` e `Cache-Control: public, max-age=31536000, immutable, no-transform`.
 O cliente sempre pede a URL `.bin` e o navegador descomprime a resposta.
 Em hospedagem sem negociação, sirva o `.bin` diretamente. Para outra origem, habilite CORS.
+
+## Consulta exata em uma requisição
+
+Para consultas isoladas de CEP, gere dez arquivos opcionais a partir do CEP3
+com IBGE e DDD. O segundo argumento indica a pasta de saída.
+
+```sh
+mise exec -- bun run build:exato .pages/cep3-f4987a07b436647b47a7.bin .tmp
+```
+
+Inclua o JSON gerado no bundle da aplicação para evitar uma consulta inicial.
+
+```ts
+import { criarClienteCep } from "cep-client";
+import regionais from "./exato-f4987a07b436647b47a7/config.json";
+
+const cliente = criarClienteCep({ url: "./cep3-f4987a07b436647b47a7.bin", regionais });
+await cliente.buscarCep("01001-000");
+```
+
+Publique a pasta versionada ao lado do CEP3 e ajuste a URL do JSON se necessário.
+O marcador `{prefix}` representa o primeiro dígito. Mantenha configuração e arquivos
+da mesma geração. O servidor deve responder com HTTP 206 e preservar os bytes
+originais. Uma resposta 200 transfere o arquivo regional inteiro.
+
+Apenas `buscarCep` usa os arquivos opcionais. Para lotes de CEPs vizinhos, prefira
+o CEP3 padrão, que reutiliza os blocos de endereço. Para medir o tráfego com
+respostas locais simuladas, execute `mise exec -- bun tools/medir-exato.ts caminho/cep3.bin caminho/config.json`.
 
 ## Uso
 
@@ -157,7 +202,7 @@ mise exec -- bun pm pack
 O build gera `dist/index.js`, `dist/index.min.js` e `dist/index.d.ts`.
 O pacote npm inclui somente a distribuição, o manifesto e este README.
 Para testar antes da publicação, instale o arquivo gerado com
-`bun add /caminho/cep-client-0.0.4.tgz` no projeto consumidor.
+`bun add /caminho/cep-client-0.1.0.tgz` no projeto consumidor.
 
 ## Página de demonstração
 

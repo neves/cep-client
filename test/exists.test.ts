@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { criarClienteExists } from "../src/index.js";
-import { gerarExists } from "../tools/exists.js";
+import { gerarExists, regionais } from "../tools/exists.js";
 const bin = gerarExists(await Bun.file(new URL("./amostra.bin", import.meta.url)).bytes());
 test("exists baixa uma vez, compartilha chamadas e preserva zeros", async () => {
   let chamadas = 0;
@@ -48,4 +48,23 @@ test("exists encontra limites, lacunas e o bloco final incompleto", async () => 
     const esperado = i > 0 && i % 2 === 0 && (i <= 130 || (i >= 258 && i <= 386));
     expect(await exists(String(i).padStart(8, "0"))).toBe(esperado);
   }
+});
+
+test("exists regional compartilha por prefixo e repete só o download que falhou", async () => {
+  const arquivos = regionais(bin);
+  const urls: string[] = [];
+  const { exists } = criarClienteExists({
+    url: "/base/{prefix}.bin",
+    fetch: async (url) => {
+      urls.push(url);
+      if (urls.length === 2) return new Response(null, { status: 503 });
+      return new Response(arquivos[Number(url.slice(6, 8))]);
+    },
+  });
+  expect(await Promise.all([exists("01001-000"), exists("01001000")])).toEqual([true, true]);
+  await expect(exists("99999999")).rejects.toThrow();
+  expect(await exists("99999999")).toBe(true);
+  expect(await exists("00000000")).toBe(false);
+  expect(await exists("01001000")).toBe(true);
+  expect(urls).toEqual(["/base/01.bin", "/base/99.bin", "/base/99.bin", "/base/00.bin"]);
 });

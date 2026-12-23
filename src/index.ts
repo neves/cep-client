@@ -1,3 +1,4 @@
+import { abrirExato } from "./exato.js";
 export { criarClienteExists } from "./exists.js";
 import { cache, normalizar, validarLimite } from "./comum.js";
 import { abrirEnderecos, inteiro, pesquisar, textoValido } from "./enderecos.js";
@@ -14,6 +15,7 @@ import {
 } from "./regional.js";
 import { abrirRemoto, descompactar } from "./remoto.js";
 export interface OpcoesCep {
+  regionais?: { url: string; tabela: readonly (readonly number[])[] };
   /** URL do arquivo de CEP. Também aceita caminhos relativos à página. */
   url: string | URL;
   /** Permite personalizar o transporte HTTP. */
@@ -69,10 +71,11 @@ export interface ClienteCep {
   buscarEndereco(filtro: FiltroEndereco): Promise<Endereco[]>;
 }
 
-export function criarClienteCep({ url, fetch }: OpcoesCep): ClienteCep {
+export function criarClienteCep({ url, fetch, regionais }: OpcoesCep): ClienteCep {
   url = String(url).trim();
   if (!url) throw new TypeError("URL inválida");
   const remoto = abrirRemoto({ url, fetch });
+  const exato = regionais ? abrirExato(regionais, fetch) : undefined;
   type Segmento = [Municipio, number, number, number, number[]];
   const regioes = cache<Segmento[]>(128),
     blocos = cache<Linha[]>(128);
@@ -200,6 +203,8 @@ export function criarClienteCep({ url, fetch }: OpcoesCep): ClienteCep {
   }
   return {
     async buscarCep(cep) {
+      if (exato && typeof cep === "string" && /^\d{5}-?\d{3}$/.test(cep))
+        return exato(cep.replace("-", ""));
       return (await consultar(cep, 0))[0] ?? null;
     },
     async sugerirCeps(prefixo, limite = 8) {

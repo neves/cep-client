@@ -3,22 +3,22 @@ import type { OpcoesCep } from "./index.js";
 
 export function criarClienteExists({ url, fetch: obter = fetch }: OpcoesCep) {
   const caminho = String(url).trim();
-  if (!caminho) throw new TypeError("URL inválida");
-  let indice: ReturnType<typeof carregar> | undefined;
-  async function carregar() {
-    const resposta = await obter(caminho, {});
+  if (!caminho) throw TypeError();
+  const indices: Record<string, ReturnType<typeof carregar>> = Object.create(null);
+  async function carregar(url: string) {
+    const resposta = await obter(url, {});
     if (resposta.status !== 200) throw Error("HTTP " + resposta.status);
     const dados = await resposta.arrayBuffer();
     const view = new DataView(dados);
     const bytes = new Uint8Array(dados);
     const total = view.getUint32(4, true);
     function validar(ok: boolean) {
-      if (!ok) throw Error("CEX1 inválido");
+      if (!ok) throw Error();
     }
-    validar(view.getUint32(0) === assinaturaExists && total > 0 && total <= bytes.length - 8);
+    validar(view.getUint32(0) === assinaturaExists && total <= bytes.length - 8);
     const blocos = (total + 63) >>> 6;
     const ceps = new Uint32Array(blocos),
-      pos = new Uint32Array(blocos);
+      pos = ceps.slice();
     // O cursor só é usado em trechos síncronos. Cada consulta o reposiciona.
     let p = 8;
     function delta() {
@@ -59,12 +59,12 @@ export function criarClienteExists({ url, fetch: obter = fetch }: OpcoesCep) {
   }
   return {
     async exists(cep: string): Promise<boolean> {
-      if (typeof cep !== "string" || !/^\d{5}-?\d{3}$/.test(cep))
-        throw new TypeError("CEP inválido");
-      indice ??= carregar().catch((erro) => {
-        indice = undefined;
+      if (typeof cep !== "string" || !/^\d{5}-?\d{3}$/.test(cep)) throw TypeError();
+      const key = caminho.replace("{prefix}", cep.slice(0, 2));
+      const indice = (indices[key] ??= carregar(key).catch((erro) => {
+        delete indices[key];
         throw erro;
-      });
+      }));
       return (await indice)(+cep.replace("-", ""));
     },
   };

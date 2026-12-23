@@ -1,6 +1,6 @@
 {
   "name": "cep-client",
-  "version": "0.0.4",
+  "version": "0.1.0",
   "description": "Busca de CEP e endereço no navegador por intervalos HTTP de um binário remoto.",
   "type": "module",
   "sideEffects": false,
@@ -32,6 +32,7 @@
     "build:site": "bun site/build.ts",
     "convert:cep3": "bun tools/converter.ts",
     "compare:cep3": "bun tools/medir.ts",
+    "build:exato": "bun tools/exato.ts",
     "build:exists": "bun tools/exists.ts"
   },
   "devDependencies": {
