@@ -43,7 +43,7 @@ const html = (await Bun.file("site/index.html").text())
 await Bun.write(`${outdir}/index.html`, html);
 await Bun.write(`${outdir}/${basename(arquivo)}`, bin);
 await Bun.write(`${outdir}/.nojekyll`, "");
-for (const arquivo of ["style.css", "mapa.svg", "marca.svg"])
+for (const arquivo of ["style.css", "marca.svg"])
   await Bun.write(`${outdir}/${arquivo}`, Bun.file(`site/${arquivo}`));
 const fonte = "node_modules/@fontsource-variable/manrope";
 await Bun.write(

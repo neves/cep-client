@@ -361,33 +361,90 @@ input:focus {
 .submit:hover {
   background: #123fc6;
 }
-.map {
-  position: relative;
-  background: #e1ecf1 url("./mapa.svg") center / cover;
+.rede {
+  min-width: 0;
+  padding: 32px 28px;
+  background: #111d33;
+  color: #edf3ff;
   display: flex;
-  align-items: end;
-  justify-content: center;
-  padding: 32px;
-  min-height: 360px;
-  isolation: isolate;
+  flex-direction: column;
+  gap: 16px;
 }
-.map::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(transparent 55%, #25375729);
-  z-index: -1;
+.cabecalho-rede {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
-.marker {
-  position: absolute;
-  top: 37%;
-  left: 50%;
-  transform: translate(-50%, -90%);
-  width: 66px;
-  height: auto;
-  filter: drop-shadow(0 5px 6px #29589d35);
+.cabecalho-rede h2 {
+  font-size: 19px;
+  letter-spacing: -0.03em;
+}
+#limpar-rede {
+  font-size: 13px;
+  color: #a9c7ff;
+}
+#limpar-rede:disabled {
+  color: #93a3bf;
+  cursor: default;
+}
+#limpar-rede:enabled:hover {
+  text-decoration: underline;
+}
+.arquivo {
+  color: #a9c7ff;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.historico {
+  overflow: auto;
+  max-height: 320px;
+  border-block: 1px solid #35435d;
+}
+.historico table {
+  width: 100%;
+  border-spacing: 0;
+  text-align: right;
+  font: 12px / 1.5 var(--mono);
+  white-space: nowrap;
+}
+.historico th {
+  position: sticky;
+  top: 0;
+  background: #111d33;
+  font: 650 12px Manrope, sans-serif;
+  color: #b4c2db;
+}
+.historico :is(th, td) {
+  padding: 12px 0 12px 12px;
+}
+.historico :is(th, td):first-child {
+  text-align: left;
+  padding-left: 0;
+}
+.historico td {
+  border-top: 1px solid #293853;
+}
+.sucesso {
+  color: #6adcb5;
+}
+.falha {
+  color: #ffacac;
+}
+#vazio {
+  text-align: center;
+  padding: 46px 0;
+  border-top: 1px solid #293853;
+  color: #cbd6eb;
+  font-size: 14px;
+}
+.nota {
+  color: #b4c2db;
+  font-size: 13px;
 }
 #resultado {
+  color: var(--ink);
+  margin-top: auto;
   width: 100%;
   background: #fff;
   border-radius: 17px;
@@ -561,7 +618,7 @@ footer {
 }
 @media (max-width: 900px) {
   .tools,
-  .map {
+  .rede {
     padding: 26px;
   }
   .examples button {
@@ -653,13 +710,11 @@ footer {
     margin-top: 16px;
     gap: 6px;
   }
-  .map {
-    min-height: 285px;
-    padding: 18px;
+  .rede {
+    padding: 20px 16px;
   }
-  .marker {
-    width: 54px;
-    top: 36%;
+  .cabecalho-rede h2 {
+    font-size: 16px;
   }
   #resultado {
     padding: 15px 18px;
@@ -703,5 +758,15 @@ footer {
   }
   .info {
     font-size: 11px;
+  }
+}
+@media (max-width: 480px), (min-width: 761px) and (max-width: 900px) {
+  .historico :is(th, td) {
+    font-size: 11px;
+    padding-left: 6px;
+  }
+  .historico :is(th, td):first-child {
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 }

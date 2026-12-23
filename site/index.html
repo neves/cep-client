@@ -77,19 +77,27 @@
         <div id="resultados-endereco"></div>
         <noscript>Ative o JavaScript para consultar a base no navegador.</noscript>
       </div>
-      <div class="map" aria-live="polite">
-        <svg class="marker" viewBox="0 0 72 88" aria-hidden="true">
-          <ellipse cx="36" cy="79" rx="19" ry="6" fill="#123f9b" opacity=".2"/>
-          <path fill="#2456ee" stroke="#fff" stroke-width="4" d="M36 3a31 31 0 0 0-31 31c0 20 31 45 31 45s31-25 31-45A31 31 0 0 0 36 3Z"/>
-          <circle cx="36" cy="34" r="11" fill="#fff" stroke="none"/>
-        </svg>
-        <article id="resultado" hidden>
+      <section class="rede" aria-labelledby="titulo-rede">
+        <div class="cabecalho-rede">
+          <h2 id="titulo-rede">Requisições HTTP</h2>
+          <button type="button" id="limpar-rede" disabled>Limpar registro</button>
+        </div>
+        <code class="arquivo">$BIN</code>
+        <div class="historico">
+          <table aria-label="Requisições à base de CEPs, mais recentes primeiro">
+            <thead><tr><th>Intervalo (bytes)</th><th>Status</th><th>Tempo</th><th>Resposta</th></tr></thead>
+            <tbody id="pedidos"></tbody>
+          </table>
+          <p id="vazio">Nenhuma requisição registrada.</p>
+        </div>
+        <p class="nota">Consultas resolvidas pelo cache do cliente não geram novas requisições.</p>
+        <article id="resultado" aria-live="polite" hidden>
           <div class="line"><strong id="codigo"></strong><button data-copy="codigo" aria-label="Copiar CEP"><svg aria-hidden="true"><use href="#copiar"/></svg></button></div>
           <h2 id="rua"></h2>
           <p id="local"></p>
           <p id="trecho"></p>
         </article>
-      </div>
+      </section>
     </section>
     <div class="info"><span class="dot"></span>$TOTAL CEPs <span>·</span> Dados carregados sob demanda</div>
 
@@ -107,7 +115,7 @@
 <b>const</b> endereco = <b>await</b> cliente.buscarCep(<i>"01001-000"</i>);
 <b>const</b> sugestoes = <b>await</b> cliente.sugerirCeps(<i>"01001"</i>, 5);</code></pre>
       </div>
-      <p>Para usar a base da demonstração no seu domínio, <a href="./$BIN" download>baixe o binário</a> e hospede-o com suporte a HTTP Range. O mapa é ilustrativo.</p>
+      <p>Para usar a base da demonstração no seu domínio, <a href="./$BIN" download>baixe o binário</a> e hospede-o com suporte a HTTP Range.</p>
       <section id="tipos" aria-labelledby="titulo-tipos">
         <h2 id="titulo-tipos">Tipos de retorno</h2>
         <div class="tipos">

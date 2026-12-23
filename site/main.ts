@@ -5,7 +5,46 @@ function el<T extends HTMLElement = HTMLElement>(id: string) {
   if (!node) throw new Error(`Elemento ausente: ${id}`);
   return node as T;
 }
-const cliente = criarClienteCep({ url: document.body.dataset.bin ?? "" });
+const pedidos = el<HTMLTableSectionElement>("pedidos");
+const limparRede = el<HTMLButtonElement>("limpar-rede");
+limparRede.onclick = () => {
+  pedidos.replaceChildren();
+  el("vazio").hidden = false;
+  limparRede.disabled = true;
+};
+
+async function registrar(url: string, init: RequestInit) {
+  const linha = pedidos.insertRow(0);
+  const intervalo = new Headers(init.headers).get("Range")?.replace(/^bytes=/, "");
+  linha.insertCell().textContent = `GET ${intervalo ?? "completo"}`;
+  const status = linha.insertCell();
+  const tempo = linha.insertCell();
+  const tamanho = linha.insertCell();
+  status.textContent = "…";
+  tempo.textContent = tamanho.textContent = "—";
+  el("vazio").hidden = true;
+  limparRede.disabled = false;
+
+  const inicio = performance.now();
+  try {
+    const resposta = await fetch(url, init);
+    status.textContent = String(resposta.status);
+    status.className = resposta.ok ? "sucesso" : "falha";
+    // Mede o corpo inteiro sem consumir a resposta entregue ao cliente.
+    const corpo = await resposta.clone().arrayBuffer();
+    tamanho.textContent = `${corpo.byteLength.toLocaleString("pt-BR")} B`;
+    return resposta;
+  } catch (erro) {
+    status.className = "falha";
+    status.textContent = "Erro";
+    throw erro;
+  } finally {
+    const ms = performance.now() - inicio;
+    tempo.textContent = `${ms.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} ms`;
+  }
+}
+
+const cliente = criarClienteCep({ url: document.body.dataset.bin ?? "", fetch: registrar });
 const cep = el<HTMLInputElement>("cep");
 const ceps = el<HTMLDataListElement>("ceps");
 const campos = document.querySelectorAll<HTMLInputElement>("#por-cep .endereco input");
