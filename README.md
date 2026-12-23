@@ -109,5 +109,14 @@ ou usar a saída do gerador do projeto `cep`.
 mise exec -- bun run build:site ../cep/.tmp/demanda/cep-44615070041323adee77.bin
 ```
 
-Sirva o conteúdo de `.pages/` por HTTP. A página pública usa a raiz da branch
-`gh-pages`. Os arquivos da demo e a base nacional ficam fora do pacote npm.
+Sirva o conteúdo de `.pages/` por HTTP para testar localmente. Os arquivos da
+demo e a base nacional ficam fora do pacote npm.
+
+O GitHub Actions gera e publica o site quando um push na `main` altera `site/`,
+`src/`, `package.json`, `bun.lock`, `tsconfig.json` ou o próprio workflow
+[`pages.yml`](.github/workflows/pages.yml). Alterações apenas em testes ou
+documentação não disparam a publicação.
+
+O workflow lê o único arquivo `cep-*.bin` da raiz da branch `gh-pages` e valida
+seu cabeçalho e hash durante o build. A publicação usa o artefato gerado pelo
+Actions. Não é preciso enviar os arquivos da página para a branch `gh-pages`.
