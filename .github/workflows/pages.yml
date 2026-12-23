@@ -1,0 +1,60 @@
+name: Publicar demonstração
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'site/**'
+      - 'src/**'
+      - 'package.json'
+      - 'bun.lock'
+      - 'tsconfig.json'
+      - '.github/workflows/pages.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Obter a base de CEPs
+        uses: actions/checkout@v7
+        with:
+          ref: gh-pages
+          path: base
+          sparse-checkout: '/cep-*.bin'
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.5.0'
+      - run: bun install --frozen-lockfile
+      - name: Gerar a página com a base validada
+        run: |
+          arquivos=(base/cep-*.bin)
+          test "${#arquivos[@]}" -eq 1
+          bun run build:site "${arquivos[0]}"
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: .pages
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5
