@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>cep-client — Busca de CEP no navegador</title>
+  <meta name="description" content="Consulte CEPs e encontre endereços com uma biblioteca TypeScript sem dependências. Teste a busca e veja como integrar ao seu frontend.">
+  <link rel="icon" href="./marca.svg">
+  <link rel="preload" href="./manrope.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./main.js"></script>
+</head>
+<body data-bin="./$BIN">
+  <svg aria-hidden="true" class="sprites" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="copiar" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v10a1 1 0 0 0 1 1h1"/></symbol>
+    <symbol id="lupa" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5"/></symbol>
+    <symbol id="pin" viewBox="0 0 24 24"><path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="2.7"/></symbol>
+  </svg>
+  <header><nav class="wrap" aria-label="Principal">
+    <a class="brand" href="./"><img width="36" height="36" src="./marca.svg" alt="">cep-client</a>
+    <span class="version">v$VERSAO</span>
+    <a class="docs" href="#uso">Como usar</a>
+    <a class="github" href="https://github.com/neves/cep-client"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" stroke="none" d="M12 1a11 11 0 0 0-3.48 21.44c.55.1.75-.24.75-.53v-2.09c-3.06.67-3.71-1.3-3.71-1.3-.5-1.27-1.22-1.61-1.22-1.61-1-.68.08-.67.08-.67 1.1.08 1.68 1.14 1.68 1.14.98 1.68 2.57 1.2 3.2.92.1-.71.39-1.2.7-1.47-2.44-.28-5.01-1.22-5.01-5.44 0-1.2.43-2.2 1.13-2.97-.11-.28-.49-1.4.11-2.92 0 0 .93-.3 3.03 1.13a10.8 10.8 0 0 1 5.52 0c2.1-1.43 3.03-1.13 3.03-1.13.6 1.52.22 2.64.1 2.92.71.77 1.14 1.77 1.14 2.97 0 4.23-2.57 5.16-5.02 5.43.4.35.75 1.01.75 2.04v3.04c0 .3.2.64.76.53A11 11 0 0 0 12 1Z"/></svg>GitHub</a>
+  </nav></header>
+  <main class="wrap">
+    <section class="intro">
+      <h1>Busca de CEP <span>no navegador</span></h1>
+      <p>Uma biblioteca TypeScript sem dependências para consultar CEPs e endereços.</p>
+      <button class="install" data-copy="comando" aria-label="Copiar comando de instalação"><span aria-hidden="true">$</span><code id="comando">npm i cep-client</code><svg aria-hidden="true"><use href="#copiar"/></svg></button>
+    </section>
+
+    <section class="demo" aria-label="Demonstração">
+      <div class="tools">
+        <div class="tabs" role="group" aria-label="Buscar por">
+          <button id="direta" aria-pressed="true" aria-controls="por-cep"><svg aria-hidden="true"><use href="#lupa"/></svg>Por CEP</button>
+          <button id="inversa" aria-pressed="false" aria-controls="por-endereco"><svg aria-hidden="true"><use href="#pin"/></svg>Por endereço</button>
+        </div>
+        <div id="por-cep">
+          <label for="cep">Digite um CEP</label>
+          <div class="field">
+            <input id="cep" value="01001-000" inputmode="numeric" autocomplete="off" placeholder="00000-000" aria-describedby="mensagem">
+            <button id="limpar" aria-label="Limpar CEP"><svg aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+          </div>
+          <div class="examples"><span>Experimente</span>
+            <button data-cep="20040002">Rio de Janeiro</button>
+            <button data-cep="40026280">Salvador</button>
+            <button data-cep="80010000">Curitiba</button>
+          </div>
+        </div>
+        <form id="por-endereco" hidden>
+          <label for="municipio">Cidade e UF</label>
+          <input id="municipio" placeholder="Ex. São Paulo · SP" autocomplete="off" list="cidades" required>
+          <datalist id="cidades"></datalist>
+          <label for="bairro">Bairro <span>(opcional)</span></label>
+          <input id="bairro" list="bairros" autocomplete="off" placeholder="Todos os bairros">
+          <datalist id="bairros"></datalist>
+          <label for="via">Logradouro</label>
+          <input id="via" placeholder="Ex. Praça da Sé" autocomplete="off" required>
+          <button class="submit" type="submit">Buscar CEP</button>
+        </form>
+        <p id="mensagem" role="status"></p>
+        <div id="lista"></div>
+        <noscript>Ative o JavaScript para consultar a base no navegador.</noscript>
+      </div>
+      <div class="map" aria-live="polite">
+        <svg class="marker" viewBox="0 0 72 88" aria-hidden="true">
+          <ellipse cx="36" cy="79" rx="19" ry="6" fill="#123f9b" opacity=".2"/>
+          <path fill="#2456ee" stroke="#fff" stroke-width="4" d="M36 3a31 31 0 0 0-31 31c0 20 31 45 31 45s31-25 31-45A31 31 0 0 0 36 3Z"/>
+          <circle cx="36" cy="34" r="11" fill="#fff" stroke="none"/>
+        </svg>
+        <article id="resultado" hidden>
+          <div class="line"><strong id="codigo"></strong><button data-copy="codigo" aria-label="Copiar CEP"><svg aria-hidden="true"><use href="#copiar"/></svg></button></div>
+          <h2 id="rua"></h2>
+          <p id="local"></p>
+          <p id="trecho"></p>
+        </article>
+      </div>
+    </section>
+    <div class="info"><span class="dot"></span>$TOTAL CEPs <span>·</span> Dados carregados sob demanda</div>
+
+    <section id="uso">
+      <div><h2>Como usar</h2><a href="https://github.com/neves/cep-client#readme">Documentação ↗</a></div>
+      <p>Instale o pacote e crie um cliente com a URL do seu arquivo <code>CEP1</code>. Reutilize a instância para aproveitar o cache.</p>
+      <div class="snippet">
+        <button data-copy="exemplo" aria-label="Copiar exemplo"><svg aria-hidden="true"><use href="#copiar"/></svg></button>
+        <pre><code id="exemplo"><b>import</b> { criarClienteCep } <b>from</b> <i>"cep-client"</i>;
+
+<b>const</b> cliente = criarClienteCep({
+  url: <i>"https://cdn.exemplo.com/$BIN"</i>,
+});
+
+<b>const</b> endereco = <b>await</b> cliente.buscarCep(<i>"01001-000"</i>);
+<b>const</b> sugestoes = <b>await</b> cliente.sugerirCeps(<i>"01001"</i>, 5);</code></pre>
+      </div>
+      <p>Para usar a base da demonstração no seu domínio, <a href="./$BIN" download>baixe o binário</a> e hospede-o com suporte a HTTP Range. O mapa é ilustrativo.</p>
+    </section>
+  </main>
+  <footer class="wrap"><span>cep-client · v$VERSAO</span><a href="https://github.com/neves/cep">Projeto da base de CEPs ↗</a></footer>
+  <div class="toast" role="status" hidden></div>
+</body>
+</html>

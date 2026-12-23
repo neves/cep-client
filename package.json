@@ -1,0 +1,48 @@
+{
+  "name": "cep-client",
+  "version": "0.0.1",
+  "description": "Busca de CEP e endereço no navegador por intervalos HTTP de um binário remoto.",
+  "type": "module",
+  "sideEffects": false,
+  "files": [
+    "dist"
+  ],
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json && bun build src/index.ts --target=browser --format=esm --outdir=dist",
+    "fmt": "biome format --write .",
+    "lint": "biome check . && tsc --noEmit",
+    "test": "bun test",
+    "prepack": "bun run build",
+    "build:site": "bun site/build.ts"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.3.11",
+    "@fontsource-variable/manrope": "5.3.2",
+    "@types/bun": "1.5.0",
+    "typescript": "5.9.3"
+  },
+  "homepage": "https://neves.github.io/cep-client/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/neves/cep-client.git"
+  },
+  "bugs": "https://github.com/neves/cep-client/issues",
+  "keywords": [
+    "cep",
+    "brasil",
+    "endereco",
+    "typescript",
+    "browser"
+  ],
+  "publishConfig": {
+    "access": "public"
+  }
+}
