@@ -148,3 +148,35 @@ test("rejeita respostas incompatíveis, truncadas ou com intervalos incorretos",
     await expect(cliente.buscarCep("01001000")).rejects.toThrow(erro);
   }
 });
+
+test("distingue municípios homônimos na busca por prefixo", async () => {
+  const { cliente } = simular();
+  expect(await cliente.buscarMunicipios("vila")).toEqual([
+    { municipio: "Vila Nova", uf: "PR" },
+    { municipio: "Vila Nova", uf: "MG" },
+  ]);
+});
+
+test("rejeita download completo menor que o cabeçalho", async () => {
+  const { cliente } = simular(() => new Response(bin.slice(0, 23)));
+  await expect(cliente.buscarCep("01001000")).rejects.toThrow("Tamanho incorreto");
+});
+
+test("rejeita faixa municipal que não começa no primeiro CEP", async () => {
+  const dados = bin.slice();
+  const view = new DataView(dados.buffer, dados.byteOffset);
+  const inicio = 24 + view.getUint32(12, true);
+  const nomes = Bun.gzipSync(new TextEncoder().encode('1001001 "São Paulo · SP"'));
+  dados.set(nomes, inicio);
+  view.setUint32(16, nomes.length, true);
+  const { cliente } = simular(() => new Response(dados));
+  await expect(cliente.buscarCep("01001000")).rejects.toThrow("Faixa municipal inválida");
+});
+
+test("rejeita bytes excedentes após o último bloco da tabela", async () => {
+  const dados = new Uint8Array(bin.length + 1);
+  dados.set(bin);
+  new DataView(dados.buffer).setUint32(4, dados.length, true);
+  const { cliente } = simular(() => new Response(dados));
+  await expect(cliente.buscarCep("01001000")).rejects.toThrow("Tabela de posições incompatível");
+});

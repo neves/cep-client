@@ -4,9 +4,7 @@ import { type abrirRemoto, type Bytes, descompactar } from "./remoto.js";
 type Campo = string | null;
 type Linha = [logradouro: Campo, bairro: Campo, complemento: Campo];
 type Bloco =
-  | [0, Linha[]]
-  | [1, string[], [number | null, Campo, Campo][]]
-  | [2, [Campo[], Campo[], Campo[]]];
+  [0, Linha[]] | [1, string[], [number | null, Campo, Campo][]] | [2, [Campo[], Campo[], Campo[]]];
 type Rota = [bairro: string, pares: number[]];
 type Extra = [delta: number, logradouro: string, complemento?: string];
 

@@ -16,18 +16,16 @@
     }
   },
   "scripts": {
-    "build": "tsc -p tsconfig.build.json && bun build src/index.ts --target=browser --format=esm --outdir=dist",
-    "fmt": "biome format --write .",
-    "lint": "biome check . && tsc --noEmit",
+    "build": "bun build src/index.ts --target=browser --format=esm --dts --outdir=dist",
+    "fmt": "bun fmt --no-script --print-width=100 src test 'site/**/*.ts' 'site/**/*.css' '*.json'",
+    "lint": "bun lint --no-script src test site && bun check",
     "test": "bun test",
     "prepack": "bun run build",
     "build:site": "bun site/build.ts"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.3.11",
     "@fontsource-variable/manrope": "5.3.2",
-    "@types/bun": "1.5.0",
-    "typescript": "5.9.3"
+    "@types/bun": "1.5.0"
   },
   "homepage": "https://neves.github.io/cep-client/",
   "repository": {
@@ -44,5 +42,13 @@
   ],
   "publishConfig": {
     "access": "public"
+  },
+  "compilerOptions": {
+    "strict": true,
+    "lib": [
+      "es2022",
+      "dom",
+      "dom.iterable"
+    ]
   }
 }
