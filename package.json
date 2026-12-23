@@ -1,6 +1,6 @@
 {
   "name": "cep-client",
-  "version": "0.0.3",
+  "version": "0.0.4",
   "description": "Busca de CEP e endereço no navegador por intervalos HTTP de um binário remoto.",
   "type": "module",
   "sideEffects": false,

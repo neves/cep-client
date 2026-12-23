@@ -66,7 +66,8 @@ mkdir -p .tmp
 bun run convert:cep3 .pages/cep-44615070041323adee77.bin .tmp/cep3.bin
 ```
 
-O cliente lê também os arquivos CEP3 antigos, ignorando o complemento. Os novos
+Na versão 0.0.4, o campo `complemento` foi removido de `Endereco` e da busca por endereço.
+O cliente ainda lê arquivos CEP3 antigos, ignorando esse campo. Os novos
 arquivos omitem esse campo e exigem a atualização do cliente antes da troca de URL.
 Publique o arquivo convertido em uma URL imutável e recrie o cliente ao mudar a base.
 
@@ -113,7 +114,7 @@ mise exec -- bun pm pack
 O build gera `dist/index.js`, `dist/index.min.js` e `dist/index.d.ts`.
 O pacote npm inclui somente a distribuição, o manifesto e este README.
 Para testar antes da publicação, instale o arquivo gerado com
-`bun add /caminho/cep-client-0.0.3.tgz` no projeto consumidor.
+`bun add /caminho/cep-client-0.0.4.tgz` no projeto consumidor.
 
 ## Página de demonstração
 
