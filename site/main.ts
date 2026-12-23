@@ -7,6 +7,7 @@ function el<T extends HTMLElement = HTMLElement>(id: string) {
 }
 const cliente = criarClienteCep({ url: document.body.dataset.bin ?? "" });
 const cep = el<HTMLInputElement>("cep");
+const ceps = el<HTMLDataListElement>("ceps");
 const campos = document.querySelectorAll<HTMLInputElement>("#por-cep .endereco input");
 const municipio = el<HTMLInputElement>("municipio");
 const bairro = el<HTMLInputElement>("bairro");
@@ -16,6 +17,12 @@ const lista = el("lista");
 const resultado = el("resultado");
 const formatar = (s: string) => s.replace(/^(\d{5})(\d+)/, "$1-$2");
 const cidadeUf = (c: Municipio) => `${c.municipio} · ${c.uf}`;
+
+type DataSource = (prefixo: string) => Promise<HTMLOptionElement[]>;
+const cepDataSource: DataSource = async (prefixo) => {
+  const sugestoes = await cliente.sugerirCeps(prefixo, 5);
+  return sugestoes.map((r) => new Option(cidadeUf(r), formatar(r.cep)));
+};
 
 function erroCep(texto = "") {
   cep.setCustomValidity(texto);
@@ -56,6 +63,7 @@ function limpar() {
   clearTimeout(timer);
   erroCep();
   preencher();
+  ceps.replaceChildren();
   lista.replaceChildren();
   mensagem.textContent = "";
   resultado.hidden = true;
@@ -99,12 +107,11 @@ function buscarCep(valor: string) {
         if (r) mostrar(r);
         else erroCep("CEP não encontrado. Confira os oito dígitos.");
       } else {
-        const sugestoes = await cliente.sugerirCeps(n, 5);
+        const sugestoes = await cepDataSource(n);
         if (id !== revisao) return;
-        mensagem.textContent = sugestoes.length ? "Sugestões" : "";
+        mensagem.textContent = "";
+        ceps.replaceChildren(...sugestoes);
         if (!sugestoes.length) erroCep("Nenhum CEP começa com esses dígitos.");
-        for (const r of sugestoes)
-          opcao(`${formatar(r.cep)} · ${cidadeUf(r)}`, () => buscarCep(r.cep));
       }
     },
     n.length === 8 ? 0 : 160,
