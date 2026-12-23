@@ -13,6 +13,10 @@ limparRede.onclick = () => {
   limparRede.disabled = true;
 };
 
+function tempoDecorrido(inicio: number) {
+  return `${Math.round(performance.now() - inicio)} ms`;
+}
+
 async function registrar(url: string, init: RequestInit) {
   const linha = pedidos.insertRow(0);
   const intervalo = new Headers(init.headers).get("Range")?.replace(/^bytes=/, "");
@@ -32,15 +36,14 @@ async function registrar(url: string, init: RequestInit) {
     status.className = resposta.ok ? "sucesso" : "falha";
     // Mede o corpo inteiro sem consumir a resposta entregue ao cliente.
     const corpo = await resposta.clone().arrayBuffer();
-    tamanho.textContent = `${corpo.byteLength.toLocaleString("pt-BR")} B`;
+    tamanho.textContent = `${Math.round(corpo.byteLength / 1000)} KB`;
     return resposta;
   } catch (erro) {
     status.className = "falha";
     status.textContent = "Erro";
     throw erro;
   } finally {
-    const ms = performance.now() - inicio;
-    tempo.textContent = `${ms.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} ms`;
+    tempo.textContent = tempoDecorrido(inicio);
   }
 }
 
@@ -126,9 +129,8 @@ function consultar(acao: (id: number) => Promise<void>, atraso = 0) {
 }
 
 function mostrarDuracao(tipo: string, inicio: number) {
-  const ms = (performance.now() - inicio).toLocaleString("pt-BR", { maximumFractionDigits: 2 });
   mensagem.textContent = "";
-  tempoCep.textContent = `${tipo} em ${ms} ms`;
+  tempoCep.textContent = `${tipo} em ${tempoDecorrido(inicio)}`;
 }
 
 function buscarCep(valor: string) {
