@@ -58,7 +58,7 @@ consulta após uma falha. A opção `fetch` permite fornecer um transporte perso
 
 ## Entrega pela CDN
 
-A versão 0.0.2 exige uma base CEP3. Ao migrar da 0.0.1, atualize também a URL.
+Desde a versão 0.0.2, o cliente exige uma base CEP3. Ao migrar da 0.0.1, atualize também a URL.
 Baixe a base na demonstração ou converta a saída CEP1 de `bun run demanda` do
 projeto [cep](https://github.com/neves/cep) neste repositório.
 
@@ -112,7 +112,7 @@ mise exec -- bun pm pack
 O build gera `dist/index.js`, `dist/index.min.js` e `dist/index.d.ts`.
 O pacote npm inclui somente a distribuição, o manifesto e este README.
 Para testar antes da publicação, instale o arquivo gerado com
-`bun add /caminho/cep-client-0.0.2.tgz` no projeto consumidor.
+`bun add /caminho/cep-client-0.0.3.tgz` no projeto consumidor.
 
 ## Página de demonstração
 

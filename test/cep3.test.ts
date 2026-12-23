@@ -14,7 +14,9 @@ function simular(falha = 0) {
   const cliente = criarClienteCep({
     url,
     fetch: async (_, init) => {
-      const [, a, b] = /^bytes=(\d+)-(\d+)$/.exec(new Headers(init.headers).get("Range")!)!;
+      const headers = new Headers(init.headers);
+      expect(headers.get("Accept-Encoding")).toBe("identity");
+      const [, a, b] = /^bytes=(\d+)-(\d+)$/.exec(headers.get("Range")!)!;
       const parte = bin.slice(+a, +b + 1);
       pedidos.push(parte.length);
       if (pedidos.length === falha) return new Response(null, { status: 503 });

@@ -16,7 +16,10 @@ export function abrirRemoto(opcoes: OpcoesCep) {
   async function ler(inicio: number, fim: number): Promise<Bytes> {
     if (completo) return completo.subarray(inicio, fim);
     const faixa = `${inicio}-${fim - 1}`;
-    const resposta = await obter(url, { headers: { Range: `bytes=${faixa}` } });
+    const headers: Record<string, string> = { Range: `bytes=${faixa}` };
+    // No Bun, peça os bytes originais. O navegador controla Accept-Encoding.
+    if ("Bun" in globalThis) headers["Accept-Encoding"] = "identity";
+    const resposta = await obter(url, { headers });
     const { status } = resposta;
     if (status !== 200 && status !== 206) throw new Error(`HTTP ${status}`);
     if (status === 200) {
