@@ -35,18 +35,30 @@
           <button id="direta" aria-pressed="true" aria-controls="por-cep"><svg aria-hidden="true"><use href="#lupa"/></svg>Por CEP</button>
           <button id="inversa" aria-pressed="false" aria-controls="por-endereco"><svg aria-hidden="true"><use href="#pin"/></svg>Por endereço</button>
         </div>
-        <div id="por-cep">
-          <label for="cep">Digite um CEP</label>
+        <form id="por-cep" novalidate autocomplete="off">
+          <label for="cep">CEP</label>
           <div class="field">
-            <input id="cep" value="01001-000" inputmode="numeric" autocomplete="off" placeholder="00000-000" aria-describedby="mensagem">
-            <button id="limpar" aria-label="Limpar CEP"><svg aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+            <input id="cep" name="cep" value="01001-000" inputmode="numeric" placeholder="00000-000" aria-describedby="erro-cep mensagem" required>
+            <button id="limpar" type="button" aria-label="Limpar CEP"><svg aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+          </div>
+          <p id="erro-cep" role="alert"></p>
+          <div id="sugestoes">
+            <p id="mensagem" role="status"></p>
+            <div id="lista"></div>
+          </div>
+          <div class="endereco">
+            <label>Logradouro<input name="logradouro" placeholder="Rua, avenida, praça…" readonly></label>
+            <label>Bairro<input name="bairro" placeholder="Bairro" readonly></label>
+            <label>Complemento<input name="complemento" placeholder="Complemento" readonly></label>
+            <label>Município<input name="municipio" placeholder="Município" readonly></label>
+            <label>UF<input name="uf" placeholder="UF" readonly></label>
           </div>
           <div class="examples"><span>Experimente</span>
-            <button data-cep="20040002">Rio de Janeiro</button>
-            <button data-cep="40026280">Salvador</button>
-            <button data-cep="80010000">Curitiba</button>
+            <button type="button" data-cep="20040002">Rio de Janeiro</button>
+            <button type="button" data-cep="40026280">Salvador</button>
+            <button type="button" data-cep="80010000">Curitiba</button>
           </div>
-        </div>
+        </form>
         <form id="por-endereco" hidden>
           <label for="municipio">Cidade e UF</label>
           <input id="municipio" placeholder="Ex. São Paulo · SP" autocomplete="off" list="cidades" required>
@@ -58,8 +70,7 @@
           <input id="via" placeholder="Ex. Praça da Sé" autocomplete="off" required>
           <button class="submit" type="submit">Buscar CEP</button>
         </form>
-        <p id="mensagem" role="status"></p>
-        <div id="lista"></div>
+        <div id="resultados-endereco"></div>
         <noscript>Ative o JavaScript para consultar a base no navegador.</noscript>
       </div>
       <div class="map" aria-live="polite">
@@ -93,6 +104,29 @@
 <b>const</b> sugestoes = <b>await</b> cliente.sugerirCeps(<i>"01001"</i>, 5);</code></pre>
       </div>
       <p>Para usar a base da demonstração no seu domínio, <a href="./$BIN" download>baixe o binário</a> e hospede-o com suporte a HTTP Range. O mapa é ilustrativo.</p>
+      <section id="tipos" aria-labelledby="titulo-tipos">
+        <h2 id="titulo-tipos">Tipos de retorno</h2>
+        <div class="tipos">
+          <article>
+            <h3>Sugestões de CEP</h3>
+            <p><code>sugerirCeps()</code> retorna <code>Promise&lt;SugestaoCep[]&gt;</code>. Cada sugestão traz o CEP com oito dígitos, sem hífen, o município e a UF. Sem correspondências, a lista vem vazia.</p>
+            <pre class="snippet"><code><b>interface</b> SugestaoCep {
+  cep: <i>string</i>;
+  municipio: <i>string</i>;
+  uf: <i>string</i>;
+}</code></pre>
+          </article>
+          <article>
+            <h3>Endereço completo</h3>
+            <p><code>buscarCep()</code> retorna <code>Promise&lt;Endereco | null&gt;</code>. O endereço inclui os campos da sugestão e os dados abaixo. Se o CEP não existir, o resultado é <code>null</code>.</p>
+            <pre class="snippet"><code><b>interface</b> Endereco <b>extends</b> SugestaoCep {
+  logradouro: <i>string</i> | <b>null</b>;
+  bairro: <i>string</i> | <b>null</b>;
+  complemento: <i>string</i> | <b>null</b>;
+}</code></pre>
+          </article>
+        </div>
+      </section>
     </section>
   </main>
   <footer class="wrap"><span>cep-client · v$VERSAO</span><a href="https://github.com/neves/cep">Projeto da base de CEPs ↗</a></footer>

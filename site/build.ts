@@ -24,6 +24,11 @@ const build = await Bun.build({
 });
 if (!build.success) throw new AggregateError(build.logs, "Falha ao compilar a demo");
 const html = (await Bun.file("site/index.html").text())
+  .replace("./main.js", `./main.js?v=${build.outputs[0].hash}`)
+  .replace(
+    "./style.css",
+    `./style.css?v=${Bun.hash(await Bun.file("site/style.css").bytes()).toString(16)}`,
+  )
   .replaceAll("$VERSAO", version)
   .replaceAll("$BIN", basename(arquivo))
   .replaceAll("$TOTAL", total);

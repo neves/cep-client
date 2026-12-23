@@ -7,6 +7,7 @@ function el<T extends HTMLElement = HTMLElement>(id: string) {
 }
 const cliente = criarClienteCep({ url: document.body.dataset.bin ?? "" });
 const cep = el<HTMLInputElement>("cep");
+const campos = document.querySelectorAll<HTMLInputElement>("#por-cep .endereco input");
 const municipio = el<HTMLInputElement>("municipio");
 const bairro = el<HTMLInputElement>("bairro");
 const via = el<HTMLInputElement>("via");
@@ -16,7 +17,23 @@ const resultado = el("resultado");
 const formatar = (s: string) => s.replace(/^(\d{5})(\d+)/, "$1-$2");
 const cidadeUf = (c: Municipio) => `${c.municipio} · ${c.uf}`;
 
+function erroCep(texto = "") {
+  cep.setCustomValidity(texto);
+  cep.setAttribute("aria-invalid", String(Boolean(texto)));
+  el("erro-cep").textContent = texto;
+}
+
+function preencher(endereco?: Endereco) {
+  for (const campo of campos) {
+    const valor = endereco?.[campo.name as keyof Endereco];
+    campo.value = valor ?? "";
+    campo.title = campo.value;
+    campo.placeholder = endereco ? "Não informado" : "—";
+  }
+}
+
 function mostrar(r: Endereco) {
+  preencher(r);
   el("codigo").textContent = formatar(r.cep);
   el("rua").textContent = r.logradouro || r.municipio;
   el("local").textContent = [r.bairro, r.logradouro ? cidadeUf(r) : r.uf]
@@ -28,6 +45,7 @@ function mostrar(r: Endereco) {
 
 function opcao(texto: string, acao: () => void) {
   const b = document.createElement("button");
+  b.type = "button";
   b.textContent = texto;
   b.onclick = acao;
   lista.append(b);
@@ -36,6 +54,8 @@ let revisao = 0;
 let timer: ReturnType<typeof setTimeout>;
 function limpar() {
   clearTimeout(timer);
+  erroCep();
+  preencher();
   lista.replaceChildren();
   mensagem.textContent = "";
   resultado.hidden = true;
@@ -57,9 +77,15 @@ function consultar(acao: (id: number) => Promise<void>, atraso = 0) {
 }
 
 function buscarCep(valor: string) {
-  const n = valor.replace(/\D/g, "").slice(0, 8);
+  const entrada = valor.trim();
+  el("limpar").hidden = !entrada;
+  if (!/^(?:\d{0,8}|\d{5}-\d{0,3})$/.test(entrada)) {
+    limpar();
+    erroCep("CEP inválido. Use oito dígitos, com ou sem hífen.");
+    return;
+  }
+  const n = entrada.replace("-", "");
   if (cep.value !== formatar(n)) cep.value = formatar(n);
-  el("limpar").hidden = !n;
   if (!n) {
     limpar();
     return;
@@ -69,12 +95,14 @@ function buscarCep(valor: string) {
       if (n.length === 8) {
         const r = await cliente.buscarCep(n);
         if (id !== revisao) return;
-        mensagem.textContent = r ? "" : "CEP não encontrado.";
+        mensagem.textContent = "";
         if (r) mostrar(r);
+        else erroCep("CEP não encontrado. Confira os oito dígitos.");
       } else {
         const sugestoes = await cliente.sugerirCeps(n, 5);
         if (id !== revisao) return;
-        mensagem.textContent = sugestoes.length ? "Sugestões" : "Nenhum CEP com esse início.";
+        mensagem.textContent = sugestoes.length ? "Sugestões" : "";
+        if (!sugestoes.length) erroCep("Nenhum CEP começa com esses dígitos.");
         for (const r of sugestoes)
           opcao(`${formatar(r.cep)} · ${cidadeUf(r)}`, () => buscarCep(r.cep));
       }
@@ -84,6 +112,19 @@ function buscarCep(valor: string) {
 }
 cep.oninput = () => buscarCep(cep.value);
 cep.onfocus = () => cep.select();
+function validarTamanho() {
+  if (!cep.value) erroCep("Informe um CEP.");
+  else if (!/^\d{5}-?\d{3}$/.test(cep.value) && !cep.validity.customError)
+    erroCep("CEP incompleto. Informe os oito dígitos.");
+}
+cep.onblur = (event) => {
+  if (event.relatedTarget instanceof Node && el("sugestoes").contains(event.relatedTarget)) return;
+  validarTamanho();
+};
+el("por-cep").onsubmit = (event) => {
+  event.preventDefault();
+  validarTamanho();
+};
 el("limpar").onclick = () => {
   buscarCep("");
   cep.focus();
@@ -94,6 +135,7 @@ for (const botao of document.querySelectorAll<HTMLButtonElement>("[data-cep]")) 
 
 function modo(inversa: boolean) {
   limpar();
+  el(inversa ? "resultados-endereco" : "sugestoes").append(mensagem, lista);
   el("por-cep").hidden = inversa;
   el("por-endereco").hidden = !inversa;
   el("direta").setAttribute("aria-pressed", String(!inversa));
