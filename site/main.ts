@@ -61,10 +61,44 @@ const resultado = el("resultado");
 const formatar = (s: string) => s.replace(/^(\d{5})(\d+)/, "$1-$2");
 const cidadeUf = (c: Municipio) => `${c.municipio} · ${c.uf}`;
 
-type DataSource = (prefixo: string) => Promise<HTMLOptionElement[]>;
+const digitos = el("digitos");
+const prefixos = digitos.dataset.prefixos ?? "";
+const botoes = Array.from("0123456789", (digito) => {
+  const botao = document.createElement("button");
+  botao.type = "button";
+  botao.textContent = digito;
+  botao.onclick = () => {
+    buscarCep(cep.value + digito);
+    cep.focus();
+    cep.setSelectionRange(cep.value.length, cep.value.length);
+  };
+  digitos.append(botao);
+  return botao;
+});
+
+function atualizarDigitos(prefixo: string | null, proximos?: Set<string>) {
+  for (const [i, botao] of botoes.entries()) {
+    if (prefixo !== null && prefixo.length < 4) {
+      const inicio = Number((prefixo + i).padEnd(4, "0"));
+      botao.disabled = !prefixos.slice(inicio, inicio + 10 ** (3 - prefixo.length)).includes("1");
+    } else {
+      botao.disabled = !proximos?.has(String(i));
+    }
+  }
+}
+atualizarDigitos("");
+
+type DataSource = (
+  prefixo: string,
+) => Promise<{ opcoes: HTMLOptionElement[]; proximos: Set<string> }>;
 const cepDataSource: DataSource = async (prefixo) => {
-  const sugestoes = await cliente.sugerirCeps(prefixo, 5);
-  return sugestoes.map((r) => new Option(cidadeUf(r), formatar(r.cep)));
+  // A partir de quatro dígitos, todos os candidatos já estão no mesmo bloco regional.
+  const limite = prefixo.length < 4 ? 5 : 10 ** (8 - prefixo.length);
+  const sugestoes = await cliente.sugerirCeps(prefixo, limite);
+  return {
+    opcoes: sugestoes.slice(0, 5).map((r) => new Option(cidadeUf(r), formatar(r.cep))),
+    proximos: new Set(sugestoes.map((r) => r.cep[prefixo.length])),
+  };
 };
 
 function erroCep(texto = "") {
@@ -138,10 +172,12 @@ function buscarCep(valor: string) {
   el("limpar").hidden = !entrada;
   if (!/^(?:\d{0,8}|\d{5}-\d{0,3})$/.test(entrada)) {
     limpar();
+    atualizarDigitos(null);
     erroCep("CEP inválido. Use oito dígitos, com ou sem hífen.");
     return;
   }
   const n = entrada.replace("-", "");
+  atualizarDigitos(n);
   if (cep.value !== formatar(n)) cep.value = formatar(n);
   if (!n) {
     limpar();
@@ -157,11 +193,12 @@ function buscarCep(valor: string) {
         if (r) mostrar(r);
         else erroCep("CEP não encontrado. Confira os oito dígitos.");
       } else {
-        const sugestoes = await cepDataSource(n);
+        const { opcoes, proximos } = await cepDataSource(n);
         if (id !== revisao) return;
         mostrarDuracao("Sugestões", inicio);
-        ceps.replaceChildren(...sugestoes);
-        if (!sugestoes.length) erroCep("Nenhum CEP começa com esses dígitos.");
+        atualizarDigitos(n, proximos);
+        ceps.replaceChildren(...opcoes);
+        if (!opcoes.length) erroCep("Nenhum CEP começa com esses dígitos.");
       }
     },
     n.length === 8 ? 0 : 160,
@@ -278,6 +315,7 @@ el("por-endereco").onsubmit = (event) => {
         [formatar(r.cep), r.logradouro, r.bairro, r.complemento].filter(Boolean).join(" · "),
         () => {
           modo(false);
+          atualizarDigitos(r.cep);
           cep.value = formatar(r.cep);
           el("limpar").hidden = false;
           mostrar(r);

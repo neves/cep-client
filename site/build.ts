@@ -1,3 +1,4 @@
+import { nacional } from "../src/regional.js";
 import { converter } from "../tools/cep2.js";
 import { regionalizar } from "../tools/cep3.js";
 import { mkdir } from "node:fs/promises";
@@ -18,6 +19,12 @@ if (basename(arquivo) !== `cep-${hash.slice(0, 20)}.bin`)
   throw new Error("Hash do arquivo incorreto.");
 const total = view.getUint32(8, true).toLocaleString("pt-BR");
 const dados = await regionalizar(await converter(original));
+// Cada par de offsets consecutivos indica se o prefixo de quatro dígitos existe.
+const diretorio = new DataView(dados.buffer, dados.byteOffset);
+const offset = (i: number) => diretorio.getUint32(i * 8 + 4, true);
+const prefixos = Array.from({ length: nacional }, (_, i) =>
+  offset(i) === offset(i + 1) ? "0" : "1",
+).join("");
 const nome =
   "cep3-" + new Bun.CryptoHasher("sha256").update(dados).digest("hex").slice(0, 20) + ".bin";
 const outdir = ".pages";
@@ -41,6 +48,7 @@ const html = (await Bun.file("site/index.html").text())
     "./style.css",
     `./style.css?v=${Bun.hash(await Bun.file("site/style.css").bytes()).toString(16)}`,
   )
+  .replace("$PREFIXOS", prefixos)
   .replace("$INSTANTE", geracao.toISOString())
   .replace("$HORARIO", horario.format(geracao))
   .replaceAll("$VERSAO", version)

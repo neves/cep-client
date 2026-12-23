@@ -223,6 +223,7 @@ label span {
   font-weight: 500;
 }
 .field {
+  container-type: inline-size;
   position: relative;
 }
 input {
@@ -238,7 +239,58 @@ input {
 #cep {
   font: 600 23px / 1.2 var(--mono);
   letter-spacing: 0.045em;
-  padding: 13px 48px 13px 14px;
+  padding: 13px 268px 13px 12px;
+}
+#digitos {
+  position: absolute;
+  right: 44px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: grid;
+  grid-template-columns: repeat(10, 20px);
+  gap: 2px;
+}
+#digitos button {
+  height: 26px;
+  border-radius: 5px;
+  background: #e7efff;
+  color: #1746c6;
+  font: 600 14px var(--mono);
+}
+#digitos button:enabled:hover {
+  background: var(--blue);
+  color: white;
+}
+#digitos button:disabled {
+  color: #929baa;
+  background: #f0f2f5;
+  cursor: default;
+}
+@container (max-width: 430px) {
+  #digitos {
+    grid-template-columns: repeat(5, 22px);
+  }
+  #cep {
+    padding: 20px 166px 20px 10px;
+    font-size: clamp(16px, 5.8cqi, 23px);
+  }
+}
+@container (max-width: 310px) {
+  #digitos {
+    right: 8px;
+    top: auto;
+    bottom: 8px;
+    transform: none;
+    grid-template-columns: repeat(10, 1fr);
+    left: 8px;
+  }
+  #cep {
+    padding: 12px 46px 43px 12px;
+    font-size: 20px;
+  }
+  .field #limpar {
+    top: 6px;
+  }
 }
 input:focus {
   border-color: var(--blue);
@@ -703,10 +755,6 @@ footer {
     font-size: 13px;
     padding: 9px 0;
     gap: 6px;
-  }
-  #cep {
-    font-size: 23px;
-    padding: 14px 42px 14px 14px;
   }
   .examples {
     margin-top: 16px;

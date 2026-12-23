@@ -43,6 +43,7 @@
           <div class="field">
             <input id="cep" name="cep" autocomplete="no-autofill" inputmode="numeric" list="ceps" placeholder="00000-000" aria-describedby="erro-cep mensagem tempo-cep" required>
             <datalist id="ceps"></datalist>
+            <div id="digitos" role="group" aria-label="Próximo dígito do CEP" data-prefixos="$PREFIXOS"></div>
             <button id="limpar" hidden type="button" aria-label="Limpar CEP"><svg aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
           </div>
           <p id="erro-cep" role="alert"></p>
