@@ -23,12 +23,20 @@ const build = await Bun.build({
   outdir,
 });
 if (!build.success) throw new AggregateError(build.logs, "Falha ao compilar a demo");
+const geracao = new Date();
+const horario = new Intl.DateTimeFormat("pt-BR", {
+  timeZone: "America/Sao_Paulo",
+  dateStyle: "short",
+  timeStyle: "medium",
+});
 const html = (await Bun.file("site/index.html").text())
   .replace("./main.js", `./main.js?v=${build.outputs[0].hash}`)
   .replace(
     "./style.css",
     `./style.css?v=${Bun.hash(await Bun.file("site/style.css").bytes()).toString(16)}`,
   )
+  .replace("$INSTANTE", geracao.toISOString())
+  .replace("$HORARIO", horario.format(geracao))
   .replaceAll("$VERSAO", version)
   .replaceAll("$BIN", basename(arquivo))
   .replaceAll("$TOTAL", total);

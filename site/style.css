@@ -529,6 +529,8 @@ pre i {
   overflow-wrap: anywhere;
 }
 footer {
+  flex-wrap: wrap;
+  gap: 8px 20px;
   border-top: 1px solid var(--line);
   padding: 28px 0;
   font-size: 14px;
@@ -571,6 +573,10 @@ footer {
   }
 }
 @media (max-width: 760px) {
+  footer {
+    flex-direction: column;
+    text-align: center;
+  }
   .wrap {
     width: min(100% - 32px, 540px);
   }
