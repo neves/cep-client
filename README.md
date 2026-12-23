@@ -4,7 +4,7 @@ Consultas de CEP e endereço no navegador a partir de um único arquivo remoto n
 `CEP3`. Módulo ESM em TypeScript, sem dependências de execução. Requer `fetch`,
 `DecompressionStream("gzip")` e as APIs de streams do navegador.
 
-[Experimente a demonstração](https://neves.github.io/cep-client/) · [Base de CEPs](https://github.com/neves/cep)
+[Experimente a demonstração](https://neves.github.io/cep-client/) · [Base de CEPs](https://github.com/neves/cep) · [História da compressão e benchmarks](docs/compressao.md)
 
 ## Instalação
 
