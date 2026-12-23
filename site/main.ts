@@ -84,6 +84,11 @@ function consultar(acao: (id: number) => Promise<void>, atraso = 0) {
   }, atraso);
 }
 
+function duracao(tipo: string, inicio: number) {
+  const ms = (performance.now() - inicio).toLocaleString("pt-BR", { maximumFractionDigits: 2 });
+  return `${tipo} em ${ms} ms`;
+}
+
 function buscarCep(valor: string) {
   const entrada = valor.trim();
   el("limpar").hidden = !entrada;
@@ -100,16 +105,17 @@ function buscarCep(valor: string) {
   }
   consultar(
     async (id) => {
+      const inicio = performance.now();
       if (n.length === 8) {
         const r = await cliente.buscarCep(n);
         if (id !== revisao) return;
-        mensagem.textContent = "";
+        mensagem.textContent = duracao("Consulta", inicio);
         if (r) mostrar(r);
         else erroCep("CEP não encontrado. Confira os oito dígitos.");
       } else {
         const sugestoes = await cepDataSource(n);
         if (id !== revisao) return;
-        mensagem.textContent = "";
+        mensagem.textContent = duracao("Sugestões", inicio);
         ceps.replaceChildren(...sugestoes);
         if (!sugestoes.length) erroCep("Nenhum CEP começa com esses dígitos.");
       }
@@ -256,4 +262,3 @@ for (const botao of document.querySelectorAll<HTMLButtonElement>("[data-copy]"))
     }, 2000);
   };
 }
-buscarCep(cep.value);
