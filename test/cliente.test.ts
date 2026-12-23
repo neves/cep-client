@@ -66,7 +66,6 @@ test("consultas simultâneas compartilham o índice e o bloco", async () => {
     cep: "01001000",
     logradouro: "Praça da Sé",
     bairro: "Sé",
-    complemento: "lado ímpar",
   });
   expect((await segunda)?.bairro).toBe("Centro");
   if (resultado) resultado.logradouro = "Alterado";
@@ -82,10 +81,9 @@ test("resolve faixas intercaladas, blocos parciais e campos nulos", async () => 
     cep: "01001500",
     logradouro: null,
     bairro: null,
-    complemento: null,
   });
   expect((await cliente.buscarCep("01002000"))?.logradouro).toBe("Alameda 128");
-  expect((await cliente.buscarCep("01002384"))?.complemento).toBe("número 512");
+  expect((await cliente.buscarCep("01002384"))?.logradouro).toBe("Travessa 2");
   expect((await cliente.buscarCep("99999-999"))?.logradouro).toBe("Rua Final");
 });
 
@@ -100,9 +98,7 @@ test("busca por anexo de bairro, blocos compartilhados e cidade inteira", async 
   expect((await cliente.buscarEndereco({ ...filtro, bairro: "Centro" })).map((r) => r.cep)).toEqual(
     ["01001001"],
   );
-  expect((await cliente.buscarEndereco({ ...sp, logradouro: "numero 512" }))[0]?.cep).toBe(
-    "01002384",
-  );
+  expect(await cliente.buscarEndereco({ ...sp, logradouro: "numero 512" })).toEqual([]);
   expect(await cliente.buscarEndereco({ ...sp, logradouro: "flores", limite: 2 })).toHaveLength(2);
 });
 

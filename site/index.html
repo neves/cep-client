@@ -54,7 +54,6 @@
           <div class="endereco">
             <label>Logradouro<input autocomplete="off" name="logradouro" placeholder="Rua, avenida, praça…" readonly></label>
             <label>Bairro<input autocomplete="off" name="bairro" placeholder="Bairro" readonly></label>
-            <label>Complemento<input autocomplete="off" name="complemento" placeholder="Complemento" readonly></label>
             <label>Município<input autocomplete="off" name="municipio" placeholder="Município" readonly></label>
             <label>UF<input autocomplete="off" name="uf" placeholder="UF" readonly></label>
           </div>
@@ -96,7 +95,6 @@
           <div class="line"><strong id="codigo"></strong><button data-copy="codigo" aria-label="Copiar CEP"><svg aria-hidden="true"><use href="#copiar"/></svg></button></div>
           <h2 id="rua"></h2>
           <p id="local"></p>
-          <p id="trecho"></p>
         </article>
       </section>
     </section>
@@ -135,7 +133,6 @@
             <pre class="snippet"><code><b>interface</b> Endereco <b>extends</b> SugestaoCep {
   logradouro: <i>string</i> | <b>null</b>;
   bairro: <i>string</i> | <b>null</b>;
-  complemento: <i>string</i> | <b>null</b>;
 }</code></pre>
           </article>
         </div>

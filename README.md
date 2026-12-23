@@ -21,12 +21,12 @@ Com o pacote instalado, crie uma instância e reutilize-a entre consultas. A URL
 import { criarClienteCep } from "cep-client";
 
 const cliente = criarClienteCep({
-  url: "https://cdn.example.com/cep3-3f8eb46ed6c2811013ee.bin",
+  url: "https://cdn.example.com/cep3-327cfde078400f0484b8.bin",
 });
 
 const endereco = await cliente.buscarCep("01001-000");
 // { cep: "01001000", municipio: "São Paulo", uf: "SP",
-//   logradouro: "Praça da Sé", bairro: "Sé", complemento: "lado ímpar" }
+//   logradouro: "Praça da Sé", bairro: "Sé" }
 
 const sugestoes = await cliente.sugerirCeps("01001", 5);
 const cidades = await cliente.buscarMunicipios("sao paulo");
@@ -41,14 +41,13 @@ const resultados = await cliente.buscarEndereco({
 ```
 
 - `buscarCep` aceita texto com oito dígitos e hífen opcional. Retorna `null` se o CEP
-  não existir. O CEP retornado preserva os zeros iniciais. Logradouro, bairro e
-  complemento podem ser `null`.
+  não existir. O CEP retornado preserva os zeros iniciais. Logradouro e bairro podem ser `null`.
 - `sugerirCeps` recebe um prefixo de um a oito dígitos e retorna CEP, município e UF.
 - `buscarMunicipios` pesquisa pelo início do nome, opcionalmente seguido da UF.
 - `listarBairros` retorna os bairros com logradouros cadastrados.
 - `buscarEndereco` ignora acentos e caixa. Se houver nomes de via idênticos à busca,
   retorna essas correspondências. Caso contrário, procura os termos no endereço,
-  incluindo bairro, complemento e CEP. Sem bairro, lê os blocos de todo o município.
+  incluindo bairro e CEP. Sem bairro, lê os blocos de todo o município.
   Para cidades grandes, selecione o bairro primeiro.
 
 As sugestões e a busca de endereços retornam até oito resultados por padrão. As buscas
@@ -67,6 +66,8 @@ mkdir -p .tmp
 bun run convert:cep3 .pages/cep-44615070041323adee77.bin .tmp/cep3.bin
 ```
 
+O cliente lê também os arquivos CEP3 antigos, ignorando o complemento. Os novos
+arquivos omitem esse campo e exigem a atualização do cliente antes da troca de URL.
 Publique o arquivo convertido em uma URL imutável e recrie o cliente ao mudar a base.
 
 Configure a origem e a CDN para entregar os bytes originais, com `Content-Length`,

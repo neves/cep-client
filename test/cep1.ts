@@ -10,8 +10,8 @@ function sugestao({ municipio, uf }: Municipio, cep: number): SugestaoCep {
 }
 
 function endereco(cidade: Municipio, { cep, linha }: Registro): Endereco {
-  const [logradouro, bairro, complemento] = linha;
-  return { ...sugestao(cidade, cep), logradouro, bairro, complemento };
+  const [logradouro, bairro] = linha;
+  return { ...sugestao(cidade, cep), logradouro, bairro };
 }
 
 async function abrir(opcoes: OpcoesCep) {
@@ -109,15 +109,13 @@ export function criarClienteCep(opcoes: OpcoesCep): ClienteCep {
       const exatos: Endereco[] = [],
         outros: Endereco[] = [];
       for (const r of await api.enderecos(cidade, nome)) {
-        const [rua, distrito, complemento] = r.linha;
+        const [rua, distrito] = r.linha;
         if (!rua?.trim()) continue;
         if (normalizar(rua) === q) {
           exatos.push(endereco(cidade, r));
           if (exatos.length === limite) break;
         } else if (!exatos.length && outros.length < limite) {
-          const chave = normalizar(
-            [rua, distrito, complemento, String(r.cep).padStart(8, "0")].join(" "),
-          );
+          const chave = normalizar([rua, distrito, String(r.cep).padStart(8, "0")].join(" "));
           if (termos.every((t) => chave.includes(t))) outros.push(endereco(cidade, r));
         }
       }

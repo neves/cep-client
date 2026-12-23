@@ -1,5 +1,5 @@
 import { cache, normalizar } from "./comum.js";
-import { type Rota, type Linha, porBloco } from "./formato.js";
+import { type Rota, type Linha, type LinhaAnexo, linhaValida, porBloco } from "./formato.js";
 import type { Municipio, Endereco } from "./index.js";
 import { type abrirRemoto, descompactar } from "./remoto.js";
 type Local = { dados: Municipio; a: number; b: number; fim: number; ceps: number[] };
@@ -56,7 +56,7 @@ export function abrirEnderecos(
       const bytes = await remoto.ler(pos[de], pos[ate]);
       const registros: Endereco[] = [];
       for (let i = de; i < ate; i++) {
-        const linhas: Linha[] = await descompactar(
+        const linhas: (Linha | LinhaAnexo)[] = await descompactar(
           bytes.subarray(pos[i] - pos[de], pos[i + 1] - pos[de]),
         ).json();
         let local = (i - a) * porBloco,
@@ -66,13 +66,10 @@ export function abrirEnderecos(
           array(linhas) && (anexo || linhas.length === Math.min(porBloco, ceps.length - local)),
         );
         for (const linha of linhas) {
-          const [logradouro, bairro, complemento, salto = 0] = linha;
-          validar(
-            array(linha) &&
-              linha.length === (anexo ? 4 : 3) &&
-              [logradouro, bairro, complemento].every((x) => x === null || typeof x === "string"),
-          );
+          validar(linhaValida(linha, anexo));
+          const [logradouro, bairro] = linha;
           if (anexo) {
+            const salto = linha.at(-1) as number;
             numero += salto;
             validar(inteiro(salto) && numero < 1e8);
           } else numero = ceps[local++];
@@ -81,7 +78,6 @@ export function abrirEnderecos(
             cep: String(numero).padStart(8, "0"),
             logradouro,
             bairro,
-            complemento,
           });
         }
       }
@@ -111,13 +107,13 @@ export async function pesquisar(
     termos = q.split(" ");
   for (const [a, b] of rota[1])
     for (const r of await ler(m, a, b)) {
-      const { logradouro: rua, bairro: distrito, complemento, cep } = r;
+      const { logradouro: rua, bairro: distrito, cep } = r;
       if (!rua?.trim() || (bairro !== undefined && distrito?.trim() !== rota[0])) continue;
       if (normalizar(rua) === q) {
         exatos.push({ ...r });
         if (exatos.length === limite) return exatos;
       } else if (!exatos.length && outros.length < limite) {
-        const chave = normalizar([rua, distrito, complemento, cep].join(" "));
+        const chave = normalizar([rua, distrito, cep].join(" "));
         if (termos.every((t) => chave.includes(t))) outros.push({ ...r });
       }
     }

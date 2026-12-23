@@ -321,8 +321,10 @@ input:focus {
 .endereco label:first-child {
   grid-column: 1 / -1;
 }
-.endereco label:nth-child(3),
-.endereco label:nth-child(4) {
+.endereco label:nth-child(2) {
+  grid-column: 1 / -1;
+}
+.endereco label:nth-child(3) {
   grid-column: span 2;
 }
 .endereco input {
@@ -538,11 +540,6 @@ input:focus {
   font-size: 15px;
   color: #455671;
 }
-#trecho {
-  font-size: 13px;
-  color: var(--gray);
-  margin-top: 2px;
-}
 .info {
   justify-content: center;
   gap: 9px;
@@ -740,10 +737,6 @@ footer {
   .endereco {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 62px;
     gap: 12px;
-  }
-  .endereco label:nth-child(2),
-  .endereco label:nth-child(3) {
-    grid-column: 1 / -1;
   }
   .tools {
     padding: 20px;

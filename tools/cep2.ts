@@ -33,7 +33,7 @@ export async function converter(dados: Bytes) {
     const total = cidade.blocos.length - 1;
     for (let i = 0; i < total; i += grupo) {
       const linhas = await blocos.faixa(cidade, i, Math.min(i + grupo, total) - 1);
-      partes.push(compactar(linhas.map((r) => r.linha)));
+      partes.push(compactar(linhas.map(({ linha }) => [linha[0], linha[1]])));
     }
     const catalogo = partes.length;
     cidades.push([municipio, uf, inicio, catalogo]);
@@ -50,7 +50,7 @@ export async function converter(dados: Bytes) {
             linhas.map(({ cep, linha }) => {
               const salto = cep - anterior;
               anterior = cep;
-              return [...linha, salto];
+              return [linha[0], linha[1], salto];
             }),
           ),
         );

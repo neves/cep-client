@@ -1,6 +1,6 @@
 import { cache, normalizar, validarLimite } from "./comum.js";
 import { abrirEnderecos, inteiro, pesquisar, textoValido } from "./enderecos.js";
-import { type Linha, porBloco } from "./formato.js";
+import { type Linha, linhaValida, porBloco } from "./formato.js";
 
 import {
   assinatura,
@@ -32,7 +32,6 @@ export interface SugestaoCep extends Municipio {
 export interface Endereco extends SugestaoCep {
   logradouro: string | null;
   bairro: string | null;
-  complemento: string | null;
 }
 
 export interface FiltroEndereco extends Municipio {
@@ -162,20 +161,12 @@ export function criarClienteCep({ url, fetch }: OpcoesCep): ClienteCep {
             if (!limite) {
               const rows = await blocos(String(x), async () => {
                 const r: Linha[] = await json(x, x + n);
-                verificar(
-                  Array.isArray(r) &&
-                    r.every(
-                      (l) =>
-                        Array.isArray(l) &&
-                        l.length === 3 &&
-                        l.every((c) => c === null || typeof c === "string"),
-                    ),
-                );
+                verificar(Array.isArray(r) && r.every((linha) => linhaValida(linha)));
                 return r;
               });
               verificar(i < rows.length);
-              const [logradouro, bairro, complemento] = rows[i];
-              return [{ ...item, logradouro, bairro, complemento }];
+              const [logradouro, bairro] = rows[i];
+              return [{ ...item, logradouro, bairro }];
             }
             lista.push(item);
             if (lista.length === limite) return lista;

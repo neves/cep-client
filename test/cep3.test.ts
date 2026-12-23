@@ -86,3 +86,13 @@ test("CEP3 rejeita diretório incorreto e conversão de outra versão", async ()
   const c = criarClienteCep({ url, fetch: async () => new Response(dados) });
   await expect(c.buscarCep("01001000")).rejects.toThrow("CEP3");
 });
+
+test("CEP3 omite o complemento nas duas buscas e não o usa como termo", async () => {
+  const { cliente } = simular();
+  const endereco = { ...sp, cep: "01001000", logradouro: "Praça da Sé", bairro: "Sé" };
+  expect(await cliente.buscarCep(endereco.cep)).toEqual(endereco);
+  expect(await cliente.buscarEndereco({ ...sp, bairro: "Sé", logradouro: "Praça da Sé" })).toEqual([
+    endereco,
+  ]);
+  expect(await cliente.buscarEndereco({ ...sp, logradouro: "numero 512" })).toEqual([]);
+});

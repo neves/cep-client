@@ -123,7 +123,6 @@ function mostrar(r: Endereco) {
   el("local").textContent = [r.bairro, r.logradouro ? cidadeUf(r) : r.uf]
     .filter(Boolean)
     .join(" · ");
-  el("trecho").textContent = r.complemento ?? "";
   resultado.hidden = false;
 }
 
@@ -311,16 +310,13 @@ el("por-endereco").onsubmit = (event) => {
       : "Nenhum endereço encontrado. Confira os campos.";
     if (resultados[0]) mostrar(resultados[0]);
     for (const r of resultados) {
-      opcao(
-        [formatar(r.cep), r.logradouro, r.bairro, r.complemento].filter(Boolean).join(" · "),
-        () => {
-          modo(false);
-          atualizarDigitos(r.cep);
-          cep.value = formatar(r.cep);
-          el("limpar").hidden = false;
-          mostrar(r);
-        },
-      );
+      opcao([formatar(r.cep), r.logradouro, r.bairro].filter(Boolean).join(" · "), () => {
+        modo(false);
+        atualizarDigitos(r.cep);
+        cep.value = formatar(r.cep);
+        el("limpar").hidden = false;
+        mostrar(r);
+      });
     }
   });
 };
