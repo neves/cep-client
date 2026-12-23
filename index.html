@@ -41,7 +41,7 @@
             <small id="tempo-cep" role="status"></small>
           </div>
           <div class="field">
-            <input id="cep" name="cep" inputmode="numeric" list="ceps" placeholder="00000-000" aria-describedby="erro-cep mensagem tempo-cep" required>
+            <input id="cep" name="cep" autocomplete="off" inputmode="numeric" list="ceps" placeholder="00000-000" aria-describedby="erro-cep mensagem tempo-cep" required>
             <datalist id="ceps"></datalist>
             <button id="limpar" hidden type="button" aria-label="Limpar CEP"><svg aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
           </div>
@@ -51,11 +51,11 @@
             <div id="lista"></div>
           </div>
           <div class="endereco">
-            <label>Logradouro<input name="logradouro" placeholder="Rua, avenida, praça…" readonly></label>
-            <label>Bairro<input name="bairro" placeholder="Bairro" readonly></label>
-            <label>Complemento<input name="complemento" placeholder="Complemento" readonly></label>
-            <label>Município<input name="municipio" placeholder="Município" readonly></label>
-            <label>UF<input name="uf" placeholder="UF" readonly></label>
+            <label>Logradouro<input autocomplete="off" name="logradouro" placeholder="Rua, avenida, praça…" readonly></label>
+            <label>Bairro<input autocomplete="off" name="bairro" placeholder="Bairro" readonly></label>
+            <label>Complemento<input autocomplete="off" name="complemento" placeholder="Complemento" readonly></label>
+            <label>Município<input autocomplete="off" name="municipio" placeholder="Município" readonly></label>
+            <label>UF<input autocomplete="off" name="uf" placeholder="UF" readonly></label>
           </div>
           <div class="examples"><span>Experimente</span>
             <button type="button" data-cep="20040002">Rio de Janeiro</button>
@@ -63,7 +63,7 @@
             <button type="button" data-cep="80010000">Curitiba</button>
           </div>
         </form>
-        <form id="por-endereco" hidden>
+        <form id="por-endereco" autocomplete="off" hidden>
           <label for="municipio">Cidade e UF</label>
           <input id="municipio" placeholder="Ex. São Paulo · SP" autocomplete="off" list="cidades" required>
           <datalist id="cidades"></datalist>
