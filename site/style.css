@@ -541,11 +541,21 @@ input:focus {
   color: #455671;
 }
 .info {
+  flex-wrap: wrap;
   justify-content: center;
   gap: 9px;
   font-size: 13px;
   color: var(--gray);
   margin: 22px 0 0;
+}
+.info > span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.info a {
+  color: var(--blue);
+  font-weight: 700;
 }
 .dot {
   width: 7px;
