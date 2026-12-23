@@ -7,8 +7,8 @@
   <meta name="description" content="Consulte CEPs e encontre endereços com uma biblioteca TypeScript sem dependências. Teste a busca e veja como integrar ao seu frontend.">
   <link rel="icon" href="./marca.svg">
   <link rel="preload" href="./manrope.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="./style.css?v=a183d9ffbe4e9fb">
-  <script type="module" src="./main.js?v=1q61w3bx"></script>
+  <link rel="stylesheet" href="./style.css?v=aa4b470bfacfa081">
+  <script type="module" src="./main.js?v=1sjvgf4v"></script>
 </head>
 <body data-bin="./cep-44615070041323adee77.bin">
   <svg aria-hidden="true" class="sprites" xmlns="http://www.w3.org/2000/svg">
@@ -36,9 +36,12 @@
           <button id="inversa" aria-pressed="false" aria-controls="por-endereco"><svg aria-hidden="true"><use href="#pin"/></svg>Por endereço</button>
         </div>
         <form id="por-cep" novalidate autocomplete="off">
-          <label for="cep">CEP</label>
+          <div class="rotulo-cep">
+            <label for="cep">CEP</label>
+            <small id="tempo-cep" role="status"></small>
+          </div>
           <div class="field">
-            <input id="cep" name="cep" inputmode="numeric" list="ceps" placeholder="00000-000" aria-describedby="erro-cep mensagem" required>
+            <input id="cep" name="cep" inputmode="numeric" list="ceps" placeholder="00000-000" aria-describedby="erro-cep mensagem tempo-cep" required>
             <datalist id="ceps"></datalist>
             <button id="limpar" hidden type="button" aria-label="Limpar CEP"><svg aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
           </div>
