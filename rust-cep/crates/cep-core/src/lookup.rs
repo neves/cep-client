@@ -102,3 +102,69 @@ pub fn lookup_row(
     }
     None
 }
+
+/// Parse a 1..=8 digit CEP prefix (hyphens ignored) into an inclusive `(lo, hi)` range.
+pub fn parse_cep_prefix(prefix: &str) -> Option<(usize, usize)> {
+    let mut val = 0usize;
+    let mut len = 0usize;
+    for &b in prefix.as_bytes() {
+        if b == b'-' {
+            continue;
+        }
+        if len >= 8 || !b.is_ascii_digit() {
+            return None;
+        }
+        val = val * 10 + (b - b'0') as usize;
+        len += 1;
+    }
+    if len == 0 {
+        return None;
+    }
+    let scale = 10usize.pow((8 - len) as u32);
+    let lo = val * scale;
+    let hi = lo + scale - 1;
+    Some((lo, hi))
+}
+
+/// Return up to `limit` rows `(cep, city_id, street_id, hood_id)` matching the given CEP prefix.
+pub fn lookup_prefix(prefix: &str, limit: usize) -> Option<Vec<(usize, usize, usize, usize)>> {
+    let (lo, hi) = parse_cep_prefix(prefix)?;
+    if limit == 0 {
+        return Some(Vec::new());
+    }
+    let max_bucket = (ROW_INDEX.len() / 4) - 2;
+    let b_start = (lo / 100000).min(max_bucket);
+    let b_end = (hi / 100000).min(max_bucket);
+    let mut out = Vec::new();
+
+    for bucket in b_start..=b_end {
+        let start = u32at(ROW_INDEX, bucket * 4);
+        let end = u32at(ROW_INDEX, (bucket + 1) * 4);
+        if start == end {
+            continue;
+        }
+        let rows = zstd::stream::decode_all(&ROWS[start..end]).unwrap();
+        let mut q = 0;
+        let mut number = bucket * 100000;
+        let runs = varint(&rows, &mut q);
+        for _ in 0..runs {
+            let city = varint(&rows, &mut q);
+            let count = varint(&rows, &mut q);
+            for _ in 0..count {
+                number += varint(&rows, &mut q);
+                let street = varint(&rows, &mut q);
+                let hood = varint(&rows, &mut q);
+                if number > hi {
+                    return Some(out);
+                }
+                if number >= lo {
+                    out.push((number, city, street, hood));
+                    if out.len() >= limit {
+                        return Some(out);
+                    }
+                }
+            }
+        }
+    }
+    Some(out)
+}

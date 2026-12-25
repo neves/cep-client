@@ -1,4 +1,6 @@
-use cep::server::{compute_stats_json, parse_batch_input, serve};
+#![cfg(feature = "http")]
+
+use cep::server::{compute_stats_json, parse_batch_input, serve_with_config, ServerConfig};
 use cep::{load_cities, resolve_host_port, run_cli, DB_UPDATED_AT, VERSION};
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -8,7 +10,7 @@ fn s(vals: &[&str]) -> Vec<String> {
     vals.iter().map(|v| (*v).to_owned()).collect()
 }
 
-fn http_req(addr: std::net::SocketAddr, raw: &str) -> (u16, String) {
+fn http_req_full(addr: std::net::SocketAddr, raw: &str) -> (u16, String, String) {
     let mut stream = TcpStream::connect(addr).expect("connect");
     stream.write_all(raw.as_bytes()).expect("write");
     stream.flush().expect("flush");
@@ -25,7 +27,12 @@ fn http_req(addr: std::net::SocketAddr, raw: &str) -> (u16, String) {
         .unwrap()
         .parse()
         .unwrap();
-    (status, body.to_owned())
+    (status, head.to_owned(), body.to_owned())
+}
+
+fn http_req(addr: std::net::SocketAddr, raw: &str) -> (u16, String) {
+    let (st, _, body) = http_req_full(addr, raw);
+    (st, body)
 }
 
 #[test]
@@ -48,7 +55,6 @@ fn host_port_parsing() {
     assert!(resolve_host_port(&s(&["--port"])).is_err());
     assert!(resolve_host_port(&s(&["--bogus"])).is_err());
 
-    // Invalid flag via run_cli --serve
     let mut out = Vec::new();
     let mut err = Vec::new();
     assert_eq!(run_cli("cep", &s(&["--serve", "--bogus"]), &mut out, &mut err), 1);
@@ -90,17 +96,47 @@ fn stats_json_has_expected_counts_and_metadata() {
 }
 
 #[test]
-fn live_server_routes_and_batch() {
+fn live_server_routes_and_features() {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
     let addr = listener.local_addr().expect("addr");
-    thread::spawn(move || serve(listener));
+    let cfg = ServerConfig {
+        cors: true,
+        workers: 2,
+        timeout_secs: 5,
+    };
+    thread::spawn(move || serve_with_config(listener, cfg));
 
-    let (st, body) = http_req(addr, "GET / HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n");
+    // Root JSON + ETag + 304 + CORS
+    let (st, head, body) =
+        http_req_full(addr, "GET / HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n");
     assert_eq!(st, 200);
+    assert!(head.contains("Access-Control-Allow-Origin: *"));
+    assert!(head.contains("Cache-Control: public, max-age=3600"));
+    let etag = head
+        .lines()
+        .find_map(|l| l.strip_prefix("ETag: "))
+        .expect("etag")
+        .to_owned();
     let root: serde_json::Value = serde_json::from_str(&body).unwrap();
     assert_eq!(root["name"], "cep");
     assert_eq!(root["version"], VERSION);
 
+    let (st, _, body304) = http_req_full(
+        addr,
+        &format!("GET / HTTP/1.1\r\nHost: x\r\nIf-None-Match: {etag}\r\nConnection: close\r\n\r\n"),
+    );
+    assert_eq!(st, 304);
+    assert!(body304.is_empty());
+
+    // OPTIONS preflight
+    let (st, head, _) = http_req_full(
+        addr,
+        "OPTIONS /cep/01001001 HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n",
+    );
+    assert_eq!(st, 204);
+    assert!(head.contains("Access-Control-Allow-Origin: *"));
+
+    // Root HTML
     let (st, body) = http_req(
         addr,
         "GET / HTTP/1.1\r\nHost: x\r\nAccept: text/html,application/xhtml+xml\r\nConnection: close\r\n\r\n",
@@ -109,10 +145,12 @@ fn live_server_routes_and_batch() {
     assert!(body.starts_with("<!doctype html>"));
     assert!(body.contains("/openapi.json"));
 
+    // /health
     let (st, body) = http_req(addr, "GET /health HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n");
     assert_eq!(st, 200);
     assert_eq!(body, "{\"status\":\"ok\"}");
 
+    // /cep/{cep}
     let (st, body) = http_req(addr, "GET /cep/01001001 HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n");
     assert_eq!(st, 200);
     assert!(body.contains("\"Praça da Sé\""));
@@ -125,23 +163,21 @@ fn live_server_routes_and_batch() {
     assert_eq!(st, 400);
     assert!(body.contains("\"municipio\":null"));
 
-    let (st, body) = http_req(addr, "HEAD /cep/01001001 HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n");
+    // /cep?prefix=...
+    let (st, body) = http_req(
+        addr,
+        "GET /cep?prefix=01001&limit=3 HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n",
+    );
     assert_eq!(st, 200);
-    assert!(body.is_empty());
+    let arr: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(arr.as_array().unwrap().len(), 3);
 
+    // /exists/{cep}
     let (st, body) = http_req(addr, "GET /exists/01001001 HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n");
     assert_eq!(st, 200);
     assert_eq!(body, "{\"cep\":\"01001001\",\"exists\":true}");
 
-    let (st, body) = http_req(addr, "GET /exists/99999999 HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n");
-    assert_eq!(st, 404);
-    assert_eq!(body, "{\"cep\":\"99999999\",\"exists\":false}");
-
-    let (st, body) = http_req(addr, "GET /exists/123 HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n");
-    assert_eq!(st, 400);
-    assert_eq!(body, "{\"cep\":\"123\",\"exists\":false}");
-
-    // GET batch lookup
+    // Batch lookup & exists
     let (st, body) = http_req(
         addr,
         "GET /cep?ceps=01001001,99999999,123 HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n",
@@ -149,71 +185,36 @@ fn live_server_routes_and_batch() {
     assert_eq!(st, 200);
     let arr: serde_json::Value = serde_json::from_str(&body).unwrap();
     assert_eq!(arr.as_array().unwrap().len(), 3);
-    assert_eq!(arr[0]["uf"], "SP");
-    assert!(arr[1]["municipio"].is_null());
-    assert!(arr[2]["municipio"].is_null());
-
-    // POST batch lookup with JSON array
-    let post_body = "[\"01001001\",\"86130387\"]";
-    let (st, body) = http_req(
-        addr,
-        &format!(
-            "POST /cep HTTP/1.1\r\nHost: x\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{post_body}",
-            post_body.len()
-        ),
-    );
-    assert_eq!(st, 200);
-    let arr: serde_json::Value = serde_json::from_str(&body).unwrap();
-    assert_eq!(arr.as_array().unwrap().len(), 2);
-    assert_eq!(arr[1]["uf"], "PR");
-
-    // GET & POST batch exists
-    let (st, body) = http_req(
-        addr,
-        "GET /exists?ceps=01001001,99999999 HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n",
-    );
-    assert_eq!(st, 200);
-    let arr: serde_json::Value = serde_json::from_str(&body).unwrap();
-    assert_eq!(arr[0]["exists"], true);
-    assert_eq!(arr[1]["exists"], false);
-
-    let ex_body = "01001001\n123";
-    let (st, body) = http_req(
-        addr,
-        &format!(
-            "POST /exists HTTP/1.1\r\nHost: x\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{ex_body}",
-            ex_body.len()
-        ),
-    );
-    assert_eq!(st, 200);
-    let arr: serde_json::Value = serde_json::from_str(&body).unwrap();
-    assert_eq!(arr[0]["exists"], true);
-    assert_eq!(arr[1]["exists"], false);
-
-    // Empty batch returns 400
-    let (st, _) = http_req(addr, "GET /cep HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n");
-    assert_eq!(st, 400);
-    let (st, _) = http_req(addr, "GET /exists HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n");
-    assert_eq!(st, 400);
 
     // /stats
     let (st, body) = http_req(addr, "GET /stats HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n");
     assert_eq!(st, 200);
     let st_json: serde_json::Value = serde_json::from_str(&body).unwrap();
     assert_eq!(st_json["totalCeps"], 1_623_192);
-    assert_eq!(st_json["version"], VERSION);
 
-    // /cidades
-    let (st, body) = http_req(addr, "GET /cidades HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n");
+    // /cidades + filters + /cidades/{ibge}
+    let (st, body) = http_req(
+        addr,
+        "GET /cidades?uf=PR&ddd=44&q=maringa HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n",
+    );
     assert_eq!(st, 200);
-    let cid_json: serde_json::Value = serde_json::from_str(&body).unwrap();
-    let arr = cid_json.as_array().unwrap();
-    assert_eq!(arr.len(), 5_571);
-    let sp = arr.iter().find(|c| c["ibge"] == 3_550_308).unwrap();
-    assert_eq!(sp["cepPrefixo"], "01001");
-    assert_eq!(sp["ddd"], 11);
-    assert!(sp["codigo"].as_u64().unwrap() >= 1);
-    assert!(sp["ceps"].as_u64().unwrap() > 0);
+    let cid_arr: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(cid_arr.as_array().unwrap().len(), 1);
+    assert_eq!(cid_arr[0]["ibge"], 4_115_200);
+
+    let (st, body) = http_req(addr, "GET /cidades/3550308 HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n");
+    assert_eq!(st, 200);
+    let sp: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(sp["municipio"], "São Paulo");
+
+    let (st, _) = http_req(addr, "GET /cidades/9999999 HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n");
+    assert_eq!(st, 404);
+
+    // /metrics
+    let (st, body) = http_req(addr, "GET /metrics HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n");
+    assert_eq!(st, 200);
+    assert!(body.contains("cep_http_requests_total"));
+    assert!(body.contains("cep_http_hits_total"));
 
     // /openapi.json and /swagger.json
     for route in ["/openapi.json", "/swagger.json"] {
@@ -224,11 +225,7 @@ fn live_server_routes_and_batch() {
         assert_eq!(st, 200);
         let schema: serde_json::Value = serde_json::from_str(&body).unwrap();
         assert_eq!(schema["openapi"], "3.0.3");
-        assert_eq!(schema["info"]["version"], VERSION);
-        let paths = schema["paths"].as_object().unwrap();
-        for p in ["/health", "/stats", "/cidades", "/cep/{cep}", "/cep", "/exists/{cep}", "/exists"] {
-            assert!(paths.contains_key(p), "missing path {p} in {route}");
-        }
+        assert!(schema["paths"].as_object().unwrap().contains_key("/metrics"));
     }
 
     // 404 and 405

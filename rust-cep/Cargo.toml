@@ -7,9 +7,14 @@ name = "cep"
 version = "0.0.1"
 edition = "2021"
 
+[features]
+default = ["http"]
+http = ["dep:cep-http"]
+search = ["cep-core/search", "cep-http?/search"]
+
 [dependencies]
 cep-core = { path = "crates/cep-core" }
-cep-http = { path = "crates/cep-http" }
+cep-http = { path = "crates/cep-http", optional = true }
 
 [dev-dependencies]
 flate2 = "1"

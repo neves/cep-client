@@ -37,10 +37,16 @@ def ensure_noop() -> None:
 
 
 def git_revision() -> str:
+    env = {
+        **os.environ,
+        "GIT_CONFIG_GLOBAL": os.environ.get("GIT_CONFIG_GLOBAL", "/dev/null"),
+        "GIT_CONFIG_NOSYSTEM": os.environ.get("GIT_CONFIG_NOSYSTEM", "1"),
+    }
     try:
         sha = subprocess.run(
             ["git", "rev-parse", "--short", "HEAD"],
             cwd=RUST_DIR,
+            env=env,
             capture_output=True,
             text=True,
             check=True,
@@ -48,6 +54,7 @@ def git_revision() -> str:
         dirty = subprocess.run(
             ["git", "status", "--porcelain"],
             cwd=RUST_DIR,
+            env=env,
             capture_output=True,
             text=True,
         ).stdout.strip()

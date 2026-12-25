@@ -3,5 +3,9 @@ name = "cep-core"
 version = "0.0.1"
 edition = "2021"
 
+[features]
+default = []
+search = []
+
 [dependencies]
 zstd = "0.13"

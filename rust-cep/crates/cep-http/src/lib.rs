@@ -2,74 +2,207 @@ mod assets;
 mod routes;
 
 use std::io::Write;
-use std::net::TcpListener;
+use std::net::{TcpListener, TcpStream};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{mpsc, Arc, Mutex, OnceLock};
+use std::thread;
+use std::time::Duration;
 
-use cep_core::{format_lookup_json, load_cities, City};
+use cep_core::{
+    format_cidades_filtered, format_stats_json, load_cities, scan_city_stats, City, CityFilter,
+    CityScan,
+};
 
 pub use cep_core::{compute_cidades_json, compute_stats_json};
 pub use routes::parse_batch_input;
 
-pub struct ServerState {
-    dict: Vec<u8>,
-    cities: Vec<City>,
-    bucket_cache: Option<(usize, Vec<u8>)>,
-    stats_json: Option<String>,
-    cidades_json: Option<String>,
-    pub(crate) root_json: String,
-    pub(crate) root_html: String,
-    pub(crate) openapi_json: String,
+#[derive(Clone, Copy, Debug)]
+pub struct ServerConfig {
+    pub cors: bool,
+    pub workers: usize,
+    pub timeout_secs: u64,
 }
 
-impl Default for ServerState {
+impl Default for ServerConfig {
     fn default() -> Self {
-        Self::new()
+        Self {
+            cors: false,
+            workers: 4,
+            timeout_secs: 5,
+        }
     }
 }
 
-impl ServerState {
-    pub fn new() -> Self {
+pub(crate) struct StatsBundle {
+    pub scan: CityScan,
+    pub stats_json: String,
+    pub stats_etag: String,
+    pub cidades_json: String,
+    pub cidades_etag: String,
+}
+
+#[derive(Default)]
+pub(crate) struct Metrics {
+    pub requests: AtomicU64,
+    pub hits: AtomicU64,
+    pub misses: AtomicU64,
+    pub errors: AtomicU64,
+    pub duration_us: AtomicU64,
+}
+
+impl Metrics {
+    pub fn format_prometheus(&self) -> String {
+        let reqs = self.requests.load(Ordering::Relaxed);
+        let hits = self.hits.load(Ordering::Relaxed);
+        let misses = self.misses.load(Ordering::Relaxed);
+        let errors = self.errors.load(Ordering::Relaxed);
+        let dur_s = self.duration_us.load(Ordering::Relaxed) as f64 / 1_000_000.0;
+        format!(
+            "# TYPE cep_http_requests_total counter\n\
+             cep_http_requests_total {reqs}\n\
+             # TYPE cep_http_hits_total counter\n\
+             cep_http_hits_total {hits}\n\
+             # TYPE cep_http_misses_total counter\n\
+             cep_http_misses_total {misses}\n\
+             # TYPE cep_http_errors_total counter\n\
+             cep_http_errors_total {errors}\n\
+             # TYPE cep_http_request_duration_seconds_sum counter\n\
+             cep_http_request_duration_seconds_sum {dur_s:.6}\n\
+             # TYPE cep_http_request_duration_seconds_count counter\n\
+             cep_http_request_duration_seconds_count {reqs}\n"
+        )
+    }
+}
+
+pub(crate) fn fnv1a_etag(bytes: &[u8]) -> String {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for &b in bytes {
+        h ^= b as u64;
+        h = h.wrapping_mul(0x0100_0000_01b3);
+    }
+    format!("\"{h:016x}\"")
+}
+
+pub(crate) struct SharedState {
+    pub dict: Vec<u8>,
+    pub cities: Vec<City>,
+    pub root_json: String,
+    pub root_etag: String,
+    pub root_html: String,
+    pub root_html_etag: String,
+    pub openapi_json: String,
+    pub openapi_etag: String,
+    pub cors: bool,
+    pub timeout: Duration,
+    pub metrics: Metrics,
+    stats_bundle: OnceLock<StatsBundle>,
+}
+
+impl SharedState {
+    pub fn new(cfg: ServerConfig) -> Self {
         let (dict, cities) = load_cities();
+        let root_json = assets::build_root_json();
+        let root_etag = fnv1a_etag(root_json.as_bytes());
+        let root_html = assets::build_root_html();
+        let root_html_etag = fnv1a_etag(root_html.as_bytes());
+        let openapi_json = assets::build_openapi_json();
+        let openapi_etag = fnv1a_etag(openapi_json.as_bytes());
         Self {
             dict,
             cities,
-            bucket_cache: None,
-            stats_json: None,
-            cidades_json: None,
-            root_json: assets::build_root_json(),
-            root_html: assets::build_root_html(),
-            openapi_json: assets::build_openapi_json(),
+            root_json,
+            root_etag,
+            root_html,
+            root_html_etag,
+            openapi_json,
+            openapi_etag,
+            cors: cfg.cors,
+            timeout: Duration::from_secs(cfg.timeout_secs.max(1)),
+            metrics: Metrics::default(),
+            stats_bundle: OnceLock::new(),
         }
     }
 
-    pub fn format_lookup(&mut self, cep: usize, digits: &str) -> String {
-        format_lookup_json(&self.dict, &self.cities, &mut self.bucket_cache, cep, digits)
-    }
-
-    pub fn stats_json(&mut self) -> &str {
-        if self.stats_json.is_none() {
-            self.stats_json = Some(compute_stats_json(&self.dict, &self.cities));
-        }
-        self.stats_json.as_deref().unwrap()
-    }
-
-    pub fn cidades_json(&mut self) -> &str {
-        if self.cidades_json.is_none() {
-            self.cidades_json = Some(compute_cidades_json(&self.dict, &self.cities));
-        }
-        self.cidades_json.as_deref().unwrap()
+    pub fn stats_bundle(&self) -> &StatsBundle {
+        self.stats_bundle.get_or_init(|| {
+            let scan = scan_city_stats(self.cities.len());
+            let stats_json = format_stats_json(&self.dict, &self.cities, &scan);
+            let stats_etag = fnv1a_etag(stats_json.as_bytes());
+            let cidades_json =
+                format_cidades_filtered(&self.dict, &self.cities, &scan, &CityFilter::default());
+            let cidades_etag = fnv1a_etag(cidades_json.as_bytes());
+            StatsBundle {
+                scan,
+                stats_json,
+                stats_etag,
+                cidades_json,
+                cidades_etag,
+            }
+        })
     }
 }
 
 pub fn serve(listener: TcpListener) {
-    let mut state = ServerState::new();
+    serve_with_config(listener, ServerConfig::default());
+}
+
+pub fn serve_with_config(listener: TcpListener, cfg: ServerConfig) {
+    let shutdown = Arc::new(AtomicBool::new(false));
+    serve_until(listener, cfg, shutdown);
+}
+
+pub fn serve_until(listener: TcpListener, cfg: ServerConfig, shutdown: Arc<AtomicBool>) {
+    let state = Arc::new(SharedState::new(cfg));
+    let workers = cfg.workers.max(1);
+    let (tx, rx) = mpsc::channel::<TcpStream>();
+    let rx = Arc::new(Mutex::new(rx));
+
+    let mut handles = Vec::with_capacity(workers);
+    for _ in 0..workers {
+        let rx = Arc::clone(&rx);
+        let state = Arc::clone(&state);
+        handles.push(thread::spawn(move || {
+            let mut bucket_cache: Option<(usize, Vec<u8>)> = None;
+            loop {
+                let stream = {
+                    let guard = rx.lock().unwrap();
+                    guard.recv()
+                };
+                match stream {
+                    Ok(s) => routes::handle_client(s, &state, &mut bucket_cache),
+                    Err(_) => break,
+                }
+            }
+        }));
+    }
+
     for incoming in listener.incoming() {
-        if let Ok(stream) = incoming {
-            routes::handle_client(stream, &mut state);
+        if shutdown.load(Ordering::Relaxed) {
+            break;
         }
+        if let Ok(stream) = incoming {
+            if tx.send(stream).is_err() {
+                break;
+            }
+        }
+    }
+
+    drop(tx);
+    for h in handles {
+        let _ = h.join();
     }
 }
 
 pub fn run_server(host: &str, port: &str, stderr: &mut impl Write) -> i32 {
+    run_server_with_config(host, port, ServerConfig::default(), stderr)
+}
+
+pub fn run_server_with_config(
+    host: &str,
+    port: &str,
+    cfg: ServerConfig,
+    stderr: &mut impl Write,
+) -> i32 {
     let addr = format!("{host}:{port}");
     let listener = match TcpListener::bind(&addr) {
         Ok(l) => l,
@@ -78,7 +211,12 @@ pub fn run_server(host: &str, port: &str, stderr: &mut impl Write) -> i32 {
             return 1;
         }
     };
-    let _ = writeln!(stderr, "cep escutando em http://{addr}");
-    serve(listener);
+    let _ = writeln!(
+        stderr,
+        "cep escutando em http://{addr} (workers={}, cors={})",
+        cfg.workers.max(1),
+        cfg.cors
+    );
+    serve_with_config(listener, cfg);
     0
 }
