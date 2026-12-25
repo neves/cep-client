@@ -1,0 +1,31 @@
+name: Rust Audit
+
+on:
+  push:
+    paths:
+      - "rust-cep/Cargo.toml"
+      - "rust-cep/Cargo.lock"
+      - "rust-cep/crates/*/Cargo.toml"
+      - ".github/workflows/rust-audit.yml"
+  pull_request:
+    paths:
+      - "rust-cep/Cargo.toml"
+      - "rust-cep/Cargo.lock"
+      - "rust-cep/crates/*/Cargo.toml"
+      - ".github/workflows/rust-audit.yml"
+  schedule:
+    - cron: "0 8 * * 1"
+  workflow_dispatch:
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: rust-cep
+    steps:
+      - uses: actions/checkout@v4
+      - uses: rustsec/audit-check@v2
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          working-directory: rust-cep

@@ -69,6 +69,12 @@ Requer LLVM 23 (`brew install llvm`) para ler o formato `profraw` atual:
 
 O script exige **100.00%** de cobertura (regiões, funções e linhas) em `crates/cep-core/` e pelo menos **98.00%** de linhas no total.
 
+Auditoria de dependências (`cargo-audit`):
+
+```sh
+./scripts/audit.sh
+```
+
 Benchmarks incluídos:
 
 ```sh
