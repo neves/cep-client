@@ -142,6 +142,7 @@ fn live_server_routes_and_features() {
     assert_eq!(st, 200);
     assert!(head.contains("Access-Control-Allow-Origin: *"));
     assert!(head.contains("Cache-Control: public, max-age=3600"));
+    assert!(head.contains("X-Content-Type-Options: nosniff"));
     let etag = head
         .lines()
         .find_map(|l| l.strip_prefix("ETag: "))

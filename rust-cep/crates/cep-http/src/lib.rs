@@ -154,7 +154,7 @@ pub fn serve_with_config(listener: TcpListener, cfg: ServerConfig) {
 pub fn serve_until(listener: TcpListener, cfg: ServerConfig, shutdown: Arc<AtomicBool>) {
     let state = Arc::new(SharedState::new(cfg));
     let workers = cfg.workers.max(1);
-    let (tx, rx) = mpsc::channel::<TcpStream>();
+    let (tx, rx) = mpsc::sync_channel::<TcpStream>(workers * 16);
     let rx = Arc::new(Mutex::new(rx));
 
     let mut handles = Vec::with_capacity(workers);

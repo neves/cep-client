@@ -178,7 +178,7 @@ pub(crate) fn send_response(
 ) -> std::io::Result<()> {
     let conn = if keep_alive { "keep-alive" } else { "close" };
     let mut header = format!(
-        "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: {conn}\r\n",
+        "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: {conn}\r\nX-Content-Type-Options: nosniff\r\n",
         body.len()
     );
     if let Some(tag) = etag {
@@ -659,11 +659,7 @@ pub fn handle_client(
             if !hdr.keep_alive {
                 return;
             }
-            let remaining = used - total_needed;
-            if remaining > 0 {
-                buf.copy_within(total_needed..used, 0);
-            }
-            used = remaining;
+            compact_buf(&mut buf, &mut used, total_needed);
             continue;
         }
 
@@ -716,10 +712,14 @@ pub fn handle_client(
             return;
         }
 
-        let remaining = used - total_needed;
-        if remaining > 0 {
-            buf.copy_within(total_needed..used, 0);
-        }
-        used = remaining;
+        compact_buf(&mut buf, &mut used, total_needed);
     }
+}
+
+fn compact_buf(buf: &mut [u8], used: &mut usize, consumed: usize) {
+    let remaining = *used - consumed;
+    if remaining > 0 {
+        buf.copy_within(consumed..*used, 0);
+    }
+    *used = remaining;
 }
