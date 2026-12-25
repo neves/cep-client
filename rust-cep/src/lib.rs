@@ -54,6 +54,15 @@ fn next_parsed<T: std::str::FromStr>(
         .map_err(|_| format!("Valor inválido para {flag}"))
 }
 
+fn parse_format_flag(arg: &str) -> Option<OutputFormat> {
+    match arg {
+        "--tsv" => Some(OutputFormat::Tsv),
+        "--csv" => Some(OutputFormat::Csv),
+        "--pretty" => Some(OutputFormat::Pretty),
+        _ => None,
+    }
+}
+
 pub fn run_exists(args: &[String], stdout: &mut impl Write) -> i32 {
     if args.is_empty() {
         return 1;
@@ -201,23 +210,12 @@ pub fn run_search(args: &[String], stdout: &mut impl Write, stderr: &mut impl Wr
             "--cidade" => next_arg(args, &mut i, "--cidade").map(|v| cidade = Some(v.to_owned())),
             "--ibge" => next_parsed::<u32>(args, &mut i, "--ibge").map(|v| ibge = Some(v)),
             "--limit" => next_parsed::<usize>(args, &mut i, "--limit").map(|v| lim = v),
-            "--tsv" => {
-                fmt = OutputFormat::Tsv;
-                i += 1;
-                Ok(())
-            }
-            "--csv" => {
-                fmt = OutputFormat::Csv;
-                i += 1;
-                Ok(())
-            }
-            "--pretty" => {
-                fmt = OutputFormat::Pretty;
-                i += 1;
-                Ok(())
-            }
             other => {
-                q_parts.push(other);
+                if let Some(f) = parse_format_flag(other) {
+                    fmt = f;
+                } else {
+                    q_parts.push(other);
+                }
                 i += 1;
                 Ok(())
             }
@@ -373,25 +371,14 @@ pub fn run_cli(
                 i += 1;
                 Ok(())
             }
-            "--tsv" => {
-                fmt = OutputFormat::Tsv;
-                i += 1;
-                Ok(())
-            }
-            "--csv" => {
-                fmt = OutputFormat::Csv;
-                i += 1;
-                Ok(())
-            }
-            "--pretty" => {
-                fmt = OutputFormat::Pretty;
-                i += 1;
-                Ok(())
-            }
             "--prefix" => next_arg(raw_args, &mut i, "--prefix").map(|v| prefix = Some(v.to_owned())),
             "--limit" => next_parsed::<usize>(raw_args, &mut i, "--limit").map(|v| limit = Some(v)),
             other => {
-                positional.push(other.to_owned());
+                if let Some(f) = parse_format_flag(other) {
+                    fmt = f;
+                } else {
+                    positional.push(other.to_owned());
+                }
                 i += 1;
                 Ok(())
             }

@@ -136,21 +136,25 @@ pub(crate) fn parse_http_headers(req: &str) -> ParsedHeaders {
     let mut if_none_match = None;
 
     for line in lines {
-        if line.len() >= 11 && line[..11].eq_ignore_ascii_case("connection:") {
-            let val = line[11..].trim();
+        let Some((name, raw_val)) = line.split_once(':') else {
+            continue;
+        };
+        let name = name.trim();
+        let val = raw_val.trim();
+        if name.eq_ignore_ascii_case("connection") {
             if val.eq_ignore_ascii_case("close") {
                 keep_alive = false;
             } else if val.eq_ignore_ascii_case("keep-alive") {
                 keep_alive = true;
             }
-        } else if line.len() >= 15 && line[..15].eq_ignore_ascii_case("content-length:") {
-            content_len = line[15..].trim().parse::<usize>().unwrap_or(0);
-        } else if line.len() >= 7 && line[..7].eq_ignore_ascii_case("accept:") {
-            if line[7..].to_ascii_lowercase().contains("text/html") {
+        } else if name.eq_ignore_ascii_case("content-length") {
+            content_len = val.parse::<usize>().unwrap_or(0);
+        } else if name.eq_ignore_ascii_case("accept") {
+            if val.to_ascii_lowercase().contains("text/html") {
                 wants_html = true;
             }
-        } else if line.len() >= 14 && line[..14].eq_ignore_ascii_case("if-none-match:") {
-            if_none_match = Some(line[14..].trim().to_owned());
+        } else if name.eq_ignore_ascii_case("if-none-match") {
+            if_none_match = Some(val.to_owned());
         }
     }
 
@@ -177,23 +181,25 @@ pub(crate) fn send_response(
     cache_control: Option<&str>,
 ) -> std::io::Result<()> {
     let conn = if keep_alive { "keep-alive" } else { "close" };
-    let mut header = format!(
+    write!(
+        writer,
         "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: {conn}\r\nX-Content-Type-Options: nosniff\r\n",
         body.len()
-    );
+    )?;
     if let Some(tag) = etag {
-        header.push_str(&format!("ETag: {tag}\r\n"));
+        write!(writer, "ETag: {tag}\r\n")?;
     }
     if let Some(cc) = cache_control {
-        header.push_str(&format!("Cache-Control: {cc}\r\n"));
+        write!(writer, "Cache-Control: {cc}\r\n")?;
     }
     if cors {
-        header.push_str("Access-Control-Allow-Origin: *\r\n");
-        header.push_str("Access-Control-Allow-Methods: GET, POST, HEAD, OPTIONS\r\n");
-        header.push_str("Access-Control-Allow-Headers: Content-Type, If-None-Match\r\n");
+        writer.write_all(
+            b"Access-Control-Allow-Origin: *\r\n\
+              Access-Control-Allow-Methods: GET, POST, HEAD, OPTIONS\r\n\
+              Access-Control-Allow-Headers: Content-Type, If-None-Match\r\n",
+        )?;
     }
-    header.push_str("\r\n");
-    writer.write_all(header.as_bytes())?;
+    writer.write_all(b"\r\n")?;
     if !head_only && !body.is_empty() {
         writer.write_all(body.as_bytes())?;
     }
@@ -561,13 +567,21 @@ pub(crate) fn dispatch_request<'a>(
 }
 
 pub fn handle_client(
-    mut stream: TcpStream,
+    stream: TcpStream,
     state: &SharedState,
     bucket_cache: &mut Option<(usize, Vec<u8>)>,
 ) {
     let _ = stream.set_nodelay(true);
     let _ = stream.set_read_timeout(Some(state.timeout));
     let _ = stream.set_write_timeout(Some(state.timeout));
+    serve_stream(stream, state, bucket_cache);
+}
+
+pub(crate) fn serve_stream(
+    mut stream: impl Read + Write,
+    state: &SharedState,
+    bucket_cache: &mut Option<(usize, Vec<u8>)>,
+) {
     let mut buf = vec![0u8; 8192];
     let mut used = 0usize;
 

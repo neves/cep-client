@@ -142,10 +142,6 @@ impl SharedState {
     }
 }
 
-pub fn serve(listener: TcpListener) {
-    serve_with_config(listener, ServerConfig::default());
-}
-
 pub fn serve_with_config(listener: TcpListener, cfg: ServerConfig) {
     let shutdown = Arc::new(AtomicBool::new(false));
     serve_until(listener, cfg, shutdown);
@@ -176,14 +172,19 @@ pub fn serve_until(listener: TcpListener, cfg: ServerConfig, shutdown: Arc<Atomi
         }));
     }
 
-    for incoming in listener.incoming() {
-        if shutdown.load(Ordering::Relaxed) {
-            break;
-        }
-        if let Ok(stream) = incoming {
-            if tx.send(stream).is_err() {
-                break;
+    let _ = listener.set_nonblocking(true);
+    while !shutdown.load(Ordering::Relaxed) {
+        match listener.accept() {
+            Ok((stream, _)) => {
+                let _ = stream.set_nonblocking(false);
+                if tx.send(stream).is_err() {
+                    break;
+                }
             }
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                thread::sleep(Duration::from_millis(20));
+            }
+            Err(_) => break,
         }
     }
 
@@ -191,10 +192,6 @@ pub fn serve_until(listener: TcpListener, cfg: ServerConfig, shutdown: Arc<Atomi
     for h in handles {
         let _ = h.join();
     }
-}
-
-pub fn run_server(host: &str, port: &str, stderr: &mut impl Write) -> i32 {
-    run_server_with_config(host, port, ServerConfig::default(), stderr)
 }
 
 pub fn run_server_with_config(

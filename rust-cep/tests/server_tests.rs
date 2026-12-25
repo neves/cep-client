@@ -1,7 +1,7 @@
 #![cfg(feature = "http")]
 
 use cep::server::{
-    compute_stats_json, parse_batch_input, run_server_with_config, serve_with_config, ServerConfig,
+    compute_stats_json, parse_batch_input, run_server_with_config, serve_until, ServerConfig,
 };
 use cep::{load_cities, resolve_host_port, resolve_serve_args, run_cli, DB_UPDATED_AT, VERSION};
 use std::io::{Read, Write};
@@ -127,6 +127,8 @@ fn stats_json_has_expected_counts_and_metadata() {
 
 #[test]
 fn live_server_routes_and_features() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
     let addr = listener.local_addr().expect("addr");
     let cfg = ServerConfig {
@@ -134,7 +136,9 @@ fn live_server_routes_and_features() {
         workers: 2,
         timeout_secs: 5,
     };
-    thread::spawn(move || serve_with_config(listener, cfg));
+    let shutdown = Arc::new(AtomicBool::new(false));
+    let s_flag = Arc::clone(&shutdown);
+    let handle = thread::spawn(move || serve_until(listener, cfg, s_flag));
 
     // Root JSON + ETag + 304 + CORS
     let (st, head, body) =
@@ -333,4 +337,7 @@ fn live_server_routes_and_features() {
     assert_eq!(st, 431);
     let (st, _, _) = http_req_bytes(addr, b"GET /\xff HTTP/1.1\r\nHost: x\r\n\r\n");
     assert_eq!(st, 400);
+
+    shutdown.store(true, Ordering::Relaxed);
+    handle.join().expect("graceful shutdown");
 }
