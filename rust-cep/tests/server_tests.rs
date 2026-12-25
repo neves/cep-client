@@ -95,6 +95,20 @@ fn live_server_routes_and_batch() {
     let addr = listener.local_addr().expect("addr");
     thread::spawn(move || serve(listener));
 
+    let (st, body) = http_req(addr, "GET / HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n");
+    assert_eq!(st, 200);
+    let root: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(root["name"], "cep");
+    assert_eq!(root["version"], VERSION);
+
+    let (st, body) = http_req(
+        addr,
+        "GET / HTTP/1.1\r\nHost: x\r\nAccept: text/html,application/xhtml+xml\r\nConnection: close\r\n\r\n",
+    );
+    assert_eq!(st, 200);
+    assert!(body.starts_with("<!doctype html>"));
+    assert!(body.contains("/openapi.json"));
+
     let (st, body) = http_req(addr, "GET /health HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n");
     assert_eq!(st, 200);
     assert_eq!(body, "{\"status\":\"ok\"}");

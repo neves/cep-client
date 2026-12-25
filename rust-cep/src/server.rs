@@ -9,6 +9,24 @@ use crate::{
 
 const MAX_BODY_BYTES: usize = 1024 * 1024;
 
+pub const ROOT_JSON: &str = concat!(
+    r#"{"name":"cep","version":""#,
+    env!("CARGO_PKG_VERSION"),
+    r#"","databaseUpdatedAt":""#,
+    env!("DB_UPDATED_AT"),
+    r#"","endpoints":["/health","/stats","/cidades","/cep/{cep}","/cep?ceps=a,b","/exists/{cep}","/exists?ceps=a,b","/openapi.json","/swagger.json"]}"#
+);
+
+pub const ROOT_HTML: &str = concat!(
+    r#"<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>CEP API "#,
+    env!("CARGO_PKG_VERSION"),
+    r#"</title><style>body{font-family:system-ui,sans-serif;max-width:640px;margin:2rem auto;padding:0 1rem;color:#222}input,button{font-size:1rem;padding:.45rem .7rem}pre{background:#f4f4f5;padding:1rem;border-radius:6px;overflow:auto}ul{padding-left:1.2rem}a{color:#0369a1}</style></head><body><h1>CEP API "#,
+    env!("CARGO_PKG_VERSION"),
+    r#"</h1><p>Base atualizada em: "#,
+    env!("DB_UPDATED_AT"),
+    r#"</p><form onsubmit="event.preventDefault();lookup()"><input id="c" placeholder="01001-001" maxlength="9" required> <button type="submit">Consultar</button></form><pre id="out">Digite um CEP acima.</pre><h2>Endpoints</h2><ul><li><a href="/cep/01001001">/cep/01001001</a></li><li><a href="/exists/01001001">/exists/01001001</a></li><li><a href="/cidades">/cidades</a></li><li><a href="/stats">/stats</a></li><li><a href="/health">/health</a></li><li><a href="/openapi.json">/openapi.json</a> (<a href="/swagger.json">/swagger.json</a>)</li></ul><script>async function lookup(){const c=document.getElementById('c').value.trim();const r=await fetch('/cep/'+encodeURIComponent(c));const t=await r.text();try{document.getElementById('out').textContent=JSON.stringify(JSON.parse(t),null,2)}catch{document.getElementById('out').textContent=t}}</script></body></html>"#
+);
+
 pub const OPENAPI_JSON: &str = concat!(
     r##"{"openapi":"3.0.3","info":{"title":"CEP API","version":""##,
     env!("CARGO_PKG_VERSION"),
@@ -251,13 +269,14 @@ fn query_ceps(query: &str) -> Vec<String> {
 fn send_response(
     stream: &mut TcpStream,
     status: &str,
+    content_type: &str,
     body: &str,
     head_only: bool,
     keep_alive: bool,
 ) -> std::io::Result<()> {
     let conn = if keep_alive { "keep-alive" } else { "close" };
     let header = format!(
-        "HTTP/1.1 {status}\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: {}\r\nConnection: {conn}\r\n\r\n",
+        "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: {conn}\r\n\r\n",
         body.len()
     );
     stream.write_all(header.as_bytes())?;
@@ -328,6 +347,7 @@ fn handle_client(mut stream: TcpStream, state: &mut ServerState) {
                 let _ = send_response(
                     &mut stream,
                     "431 Request Header Fields Too Large",
+                    "application/json; charset=utf-8",
                     "{\"error\":\"headers too large\"}",
                     false,
                     false,
@@ -347,6 +367,7 @@ fn handle_client(mut stream: TcpStream, state: &mut ServerState) {
                 let _ = send_response(
                     &mut stream,
                     "400 Bad Request",
+                    "application/json; charset=utf-8",
                     "{\"error\":\"invalid request\"}",
                     false,
                     false,
@@ -364,6 +385,7 @@ fn handle_client(mut stream: TcpStream, state: &mut ServerState) {
 
         let mut keep_alive = version == "HTTP/1.1";
         let mut content_len = 0usize;
+        let mut wants_html = false;
         for line in lines {
             if line.len() >= 11 && line[..11].eq_ignore_ascii_case("connection:") {
                 let val = line[11..].trim();
@@ -374,6 +396,11 @@ fn handle_client(mut stream: TcpStream, state: &mut ServerState) {
                 }
             } else if line.len() >= 15 && line[..15].eq_ignore_ascii_case("content-length:") {
                 content_len = line[15..].trim().parse::<usize>().unwrap_or(0);
+            } else if line.len() >= 7 && line[..7].eq_ignore_ascii_case("accept:") {
+                let val = line[7..].to_ascii_lowercase();
+                if val.contains("text/html") {
+                    wants_html = true;
+                }
             }
         }
 
@@ -381,6 +408,7 @@ fn handle_client(mut stream: TcpStream, state: &mut ServerState) {
             let _ = send_response(
                 &mut stream,
                 "413 Payload Too Large",
+                "application/json; charset=utf-8",
                 "{\"error\":\"body too large\"}",
                 false,
                 false,
@@ -403,7 +431,16 @@ fn handle_client(mut stream: TcpStream, state: &mut ServerState) {
         let (path, query) = raw_target.split_once('?').unwrap_or((raw_target, ""));
         let head_only = method == "HEAD";
 
+        let mut content_type = "application/json; charset=utf-8";
         let (status, resp_body) = match (method, path) {
+            ("GET" | "HEAD", "/") => {
+                if wants_html {
+                    content_type = "text/html; charset=utf-8";
+                    ("200 OK", ROOT_HTML.to_owned())
+                } else {
+                    ("200 OK", ROOT_JSON.to_owned())
+                }
+            }
             ("GET" | "HEAD", "/health") => ("200 OK", "{\"status\":\"ok\"}".to_owned()),
             ("GET" | "HEAD", "/stats") => ("200 OK", state.stats_json().to_owned()),
             ("GET" | "HEAD", "/cidades") => ("200 OK", state.cidades_json().to_owned()),
@@ -457,7 +494,7 @@ fn handle_client(mut stream: TcpStream, state: &mut ServerState) {
             ),
         };
 
-        if send_response(&mut stream, status, &resp_body, head_only, keep_alive).is_err() {
+        if send_response(&mut stream, status, content_type, &resp_body, head_only, keep_alive).is_err() {
             return;
         }
         if !keep_alive {
