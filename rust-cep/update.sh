@@ -13,4 +13,5 @@ if [ ! -f "$cep3" ]; then
 fi
 cd "$root"
 cargo run --release --manifest-path rust-cep/Cargo.toml --example measure -- "$cep3"
+python3 rust-cep/scripts/generate_bitmap.py
 cargo build --release --manifest-path rust-cep/Cargo.toml

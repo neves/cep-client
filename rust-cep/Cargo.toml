@@ -1,5 +1,5 @@
 [package]
-name = "cep-lookup"
+name = "cep"
 version = "0.0.1"
 edition = "2021"
 
