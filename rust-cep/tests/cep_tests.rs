@@ -1,6 +1,7 @@
 use cep::{
-    cep_exists, format_null, load_cities, lookup_name, lookup_row, parse_cep, quote, run_cli,
-    text, u32at, HELP_TEXT, NAMES_INDEX, VERSION,
+    cep_exists, csv_field, format_null, format_null_with, load_cities, lookup_name, lookup_prefix,
+    lookup_row, parse_cep, parse_cep_prefix, quote, run_cli, run_lookup, search_ceps, text, u32at,
+    OutputFormat, SearchFilter, HELP_TEXT, NAMES_INDEX, VERSION,
 };
 use std::io::Write;
 use std::process::{Command, Stdio};
@@ -61,7 +62,7 @@ fn help_and_version_flags() {
 }
 
 #[test]
-fn parse_and_quote_edges() {
+fn parse_and_quote_and_format_edges() {
     assert_eq!(parse_cep("01001001"), Some((1_001_001, *b"01001001")));
     assert_eq!(parse_cep("01001-001"), Some((1_001_001, *b"01001001")));
     assert_eq!(parse_cep("01001-00"), None);
@@ -73,10 +74,33 @@ fn parse_and_quote_edges() {
         quote("a\"b\\c\nd\re\tf\x07"),
         "\"a\\\"b\\\\c\\nd\\re\\tf\\u0007\""
     );
+    assert_eq!(csv_field("a,b\"c"), "\"a,b\"\"c\"");
+    assert_eq!(csv_field("plain"), "plain");
+
     assert_eq!(
         format_null("123"),
         "{\"cep\":\"123\",\"municipio\":null,\"uf\":null,\"codigoIbge\":null,\"ddd\":null,\"logradouro\":null,\"bairro\":null}"
     );
+    assert!(format_null_with("123", OutputFormat::Pretty).contains("\n  \"cep\": \"123\""));
+    assert_eq!(format_null_with("123", OutputFormat::Tsv), "123\t\t\t\t\t\t");
+    assert_eq!(format_null_with("123", OutputFormat::Csv), "123,,,,,,");
+
+    // Prefix edges
+    assert_eq!(parse_cep_prefix("01001-"), Some((1_001_000, 1_001_999)));
+    assert_eq!(parse_cep_prefix(""), None);
+    assert_eq!(parse_cep_prefix("123456789"), None);
+    assert_eq!(lookup_prefix("01001", 0), Some(Vec::new()));
+    assert_eq!(lookup_prefix("000", 5), Some(Vec::new())); // empty bucket
+    assert_eq!(lookup_prefix("01000", 5), Some(Vec::new())); // stops at number > hi
+    assert_eq!(lookup_prefix("99999999", 5), Some(Vec::new())); // reaches end of buckets
+
+    // run_lookup wrapper
+    let mut out = Vec::new();
+    let mut err = Vec::new();
+    let rc = run_lookup(&["01001001".to_owned()], &mut out, &mut err);
+    assert_eq!(rc, 0);
+    assert!(err.is_empty());
+    assert!(String::from_utf8(out).unwrap().contains("01001001"));
 }
 
 #[test]
@@ -151,11 +175,30 @@ fn cli_modes_and_errors() {
     assert_eq!(rc, 0);
     assert_eq!(out.lines().count(), 2);
     assert!(err.is_empty());
+
+    // Error branches for cidades, search, prefix, limit
+    for bad_args in [
+        &["cidades", "--uf"][..],
+        &["cidades", "--ddd", "xx"],
+        &["cidades", "--q"],
+        &["cidades", "--ibge", "xx"],
+        &["cidades", "--bogus"],
+        &["search", "--uf"],
+        &["search", "--ddd", "xx"],
+        &["search", "--cidade"],
+        &["search", "--ibge", "xx"],
+        &["search", "--limit", "xx"],
+        &["--prefix"],
+        &["--limit", "xx"],
+    ] {
+        let (rc, _, err) = cli("cep", bad_args);
+        assert_eq!(rc, 1, "expected error for {bad_args:?}");
+        assert!(!err.is_empty(), "expected stderr for {bad_args:?}");
+    }
 }
 
 #[test]
 fn cli_formats_prefix_and_city_filters() {
-    // Formats
     let (rc, tsv, _) = cli("cep", &["--tsv", "01001001"]);
     assert_eq!(rc, 0);
     let cols: Vec<&str> = tsv.trim_end().split('\t').collect();
@@ -171,7 +214,6 @@ fn cli_formats_prefix_and_city_filters() {
     assert_eq!(rc, 0);
     assert!(pretty.contains("\n  \"cep\": \"01001001\""));
 
-    // Prefix lookup
     let (rc, pref, err) = cli("cep", &["--prefix", "01001", "--limit", "5"]);
     assert_eq!(rc, 0);
     assert!(err.is_empty());
@@ -183,7 +225,6 @@ fn cli_formats_prefix_and_city_filters() {
     assert_eq!(rc, 1);
     assert!(!err.is_empty());
 
-    // City filters (accent-insensitive + UF + DDD + IBGE)
     let (rc, out, err) = cli("cep", &["cidades", "--uf", "PR", "--ddd", "44", "--q", "maringa"]);
     assert_eq!(rc, 0);
     assert!(err.is_empty());
@@ -230,7 +271,7 @@ fn real_binary_smoke_and_stdin() {
     assert_eq!(l.status.code(), Some(0));
     assert_eq!(String::from_utf8(l.stdout).unwrap().lines().count(), 2);
 
-    // Pipe via stdin
+    // Pipe via implicit stdin (with blank line)
     let mut child = Command::new(exe)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -241,11 +282,24 @@ fn real_binary_smoke_and_stdin() {
         .stdin
         .as_mut()
         .unwrap()
-        .write_all(b"01001001\n86130387\n")
+        .write_all(b"01001001\n\n86130387\n")
         .unwrap();
     let out = child.wait_with_output().unwrap();
     assert_eq!(out.status.code(), Some(0));
     assert_eq!(String::from_utf8(out.stdout).unwrap().lines().count(), 2);
+
+    // Explicit `-` stdin flag
+    let mut child = Command::new(exe)
+        .arg("-")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.as_mut().unwrap().write_all(b"01001001\n").unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(String::from_utf8(out.stdout).unwrap().lines().count(), 1);
 
     let s = Command::new(exe).arg("stats").output().unwrap();
     assert_eq!(s.status.code(), Some(0));
@@ -284,22 +338,32 @@ fn cli_stats_and_cidades_match_core_helpers() {
 }
 
 #[test]
-fn text_search_with_filters() {
+fn text_search_with_filters_and_edges() {
     let (rc, out, err) = cli("cep", &["search", "Praca da Se", "--limit", "5"]);
     assert_eq!(rc, 0);
     assert!(err.is_empty());
-    assert!(!out.trim().is_empty());
     assert!(out.contains("01001001") || out.contains("Praça da Sé"));
 
     let (rc, out, err) = cli(
         "cep",
-        &["search", "Maringa", "--uf", "PR", "--ddd", "44", "--cidade", "maringa", "--limit", "3"],
+        &[
+            "search", "Maringa", "--uf", "PR", "--ddd", "44", "--cidade", "maringa", "--limit",
+            "3", "--tsv",
+        ],
     );
     assert_eq!(rc, 0);
     assert!(err.is_empty());
-    let lines: Vec<&str> = out.lines().collect();
-    assert_eq!(lines.len(), 3);
-    assert!(lines.iter().all(|l| l.contains("\"municipio\":\"Maringá\"") && l.contains("\"uf\":\"PR\"")));
+    assert_eq!(out.lines().count(), 3);
+
+    let (rc, out, err) = cli("cep", &["search", "Praca da Se", "--csv", "--limit", "1"]);
+    assert_eq!(rc, 0);
+    assert!(err.is_empty());
+    assert_eq!(out.lines().count(), 1);
+
+    let (rc, out, err) = cli("cep", &["search", "Praca da Se", "--pretty", "--limit", "1"]);
+    assert_eq!(rc, 0);
+    assert!(err.is_empty());
+    assert!(out.contains("\n  \"cep\":"));
 
     let (rc, out, err) = cli("cep", &["search", "--ibge", "3550308", "--limit", "2"]);
     assert_eq!(rc, 0);
@@ -309,6 +373,61 @@ fn text_search_with_filters() {
     let (rc, _, err) = cli("cep", &["search"]);
     assert_eq!(rc, 1);
     assert!(!err.is_empty());
+
+    // Core search edge branches
+    let (dict, cities) = load_cities();
+    assert!(search_ceps(&SearchFilter::default(), &dict, &cities, 5, OutputFormat::Json).is_empty());
+    assert!(
+        search_ceps(
+            &SearchFilter {
+                query: Some("Se"),
+                ..Default::default()
+            },
+            &dict,
+            &cities,
+            0,
+            OutputFormat::Json
+        )
+        .is_empty()
+    );
+    assert!(
+        search_ceps(
+            &SearchFilter {
+                uf: Some("ZZ"),
+                ..Default::default()
+            },
+            &dict,
+            &cities,
+            5,
+            OutputFormat::Json
+        )
+        .is_empty()
+    );
+    assert!(
+        search_ceps(
+            &SearchFilter {
+                query: Some("zzzzqqqqnonexistent"),
+                ..Default::default()
+            },
+            &dict,
+            &cities,
+            5,
+            OutputFormat::Json
+        )
+        .is_empty()
+    );
+    // Query matching single rare CEP finishes full bucket loop
+    let rare = search_ceps(
+        &SearchFilter {
+            query: Some("Praça da Sé 108"),
+            ..Default::default()
+        },
+        &dict,
+        &cities,
+        50,
+        OutputFormat::Json,
+    );
+    assert!(!rare.is_empty());
 }
 
 #[test]

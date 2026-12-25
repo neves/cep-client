@@ -5,7 +5,7 @@ use std::time::Instant;
 
 use cep_core::{
     cep_exists, find_cidade_by_ibge, format_cidades_filtered, format_lookup_json, format_null,
-    format_row_fields, lookup_prefix, parse_cep, quote, CityFilter, OutputFormat,
+    format_row_fields, lookup_prefix, parse_cep, quote, CityFilter, OutputFormat, SearchFilter,
 };
 
 use crate::SharedState;
@@ -14,16 +14,50 @@ const MAX_BODY_BYTES: usize = 1024 * 1024;
 const DEFAULT_PREFIX_LIMIT: usize = 100;
 const MAX_PREFIX_LIMIT: usize = 1000;
 
-enum RespBody<'a> {
+pub(crate) enum RespBody<'a> {
     Borrowed(&'a str),
     Owned(String),
 }
 
 impl RespBody<'_> {
-    fn as_str(&self) -> &str {
+    pub(crate) fn as_str(&self) -> &str {
         match self {
             RespBody::Borrowed(s) => s,
             RespBody::Owned(s) => s.as_str(),
+        }
+    }
+}
+
+pub(crate) struct ParsedHeaders {
+    pub method: String,
+    pub path: String,
+    pub query: String,
+    pub keep_alive: bool,
+    pub content_len: usize,
+    pub wants_html: bool,
+    pub if_none_match: Option<String>,
+}
+
+pub(crate) struct RouteResult<'a> {
+    pub status: &'static str,
+    pub content_type: &'static str,
+    pub body: RespBody<'a>,
+    pub etag: Option<&'a str>,
+    pub cache_control: Option<&'static str>,
+    pub hits: u64,
+    pub misses: u64,
+}
+
+impl<'a> RouteResult<'a> {
+    fn json(status: &'static str, body: RespBody<'a>) -> Self {
+        Self {
+            status,
+            content_type: "application/json; charset=utf-8",
+            body,
+            etag: None,
+            cache_control: None,
+            hits: 0,
+            misses: 0,
         }
     }
 }
@@ -45,7 +79,7 @@ pub fn parse_batch_input(raw: &str) -> Vec<String> {
         .collect()
 }
 
-fn url_decode(s: &str) -> String {
+pub(crate) fn url_decode(s: &str) -> String {
     let bytes = s.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
@@ -56,8 +90,7 @@ fn url_decode(s: &str) -> String {
                 i += 1;
             }
             b'%' if i + 2 < bytes.len() => {
-                let hex = &s[i + 1..i + 3];
-                if let Ok(b) = u8::from_str_radix(hex, 16) {
+                if let Ok(b) = u8::from_str_radix(&s[i + 1..i + 3], 16) {
                     out.push(b);
                     i += 3;
                 } else {
@@ -75,14 +108,11 @@ fn url_decode(s: &str) -> String {
 }
 
 fn query_param(query: &str, key: &str) -> Option<String> {
-    for pair in query.split('&') {
-        if let Some((k, v)) = pair.split_once('=') {
-            if k == key {
-                return Some(url_decode(v));
-            }
-        }
-    }
-    None
+    query
+        .split('&')
+        .filter_map(|pair| pair.split_once('='))
+        .find(|(k, _)| *k == key)
+        .map(|(_, v)| url_decode(v))
 }
 
 fn query_ceps(query: &str) -> Vec<String> {
@@ -91,8 +121,52 @@ fn query_ceps(query: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
-fn send_response(
-    stream: &mut TcpStream,
+pub(crate) fn parse_http_headers(req: &str) -> ParsedHeaders {
+    let mut lines = req.split("\r\n");
+    let first = lines.next().unwrap_or("");
+    let mut parts = first.split_whitespace();
+    let method = parts.next().unwrap_or("").to_owned();
+    let raw_target = parts.next().unwrap_or("");
+    let version = parts.next().unwrap_or("HTTP/1.1");
+    let (path, query) = raw_target.split_once('?').unwrap_or((raw_target, ""));
+
+    let mut keep_alive = version == "HTTP/1.1";
+    let mut content_len = 0usize;
+    let mut wants_html = false;
+    let mut if_none_match = None;
+
+    for line in lines {
+        if line.len() >= 11 && line[..11].eq_ignore_ascii_case("connection:") {
+            let val = line[11..].trim();
+            if val.eq_ignore_ascii_case("close") {
+                keep_alive = false;
+            } else if val.eq_ignore_ascii_case("keep-alive") {
+                keep_alive = true;
+            }
+        } else if line.len() >= 15 && line[..15].eq_ignore_ascii_case("content-length:") {
+            content_len = line[15..].trim().parse::<usize>().unwrap_or(0);
+        } else if line.len() >= 7 && line[..7].eq_ignore_ascii_case("accept:") {
+            if line[7..].to_ascii_lowercase().contains("text/html") {
+                wants_html = true;
+            }
+        } else if line.len() >= 14 && line[..14].eq_ignore_ascii_case("if-none-match:") {
+            if_none_match = Some(line[14..].trim().to_owned());
+        }
+    }
+
+    ParsedHeaders {
+        method,
+        path: path.to_owned(),
+        query: query.to_owned(),
+        keep_alive,
+        content_len,
+        wants_html,
+        if_none_match,
+    }
+}
+
+pub(crate) fn send_response(
+    writer: &mut impl Write,
     status: &str,
     content_type: &str,
     body: &str,
@@ -119,24 +193,22 @@ fn send_response(
         header.push_str("Access-Control-Allow-Headers: Content-Type, If-None-Match\r\n");
     }
     header.push_str("\r\n");
-    stream.write_all(header.as_bytes())?;
+    writer.write_all(header.as_bytes())?;
     if !head_only && !body.is_empty() {
-        stream.write_all(body.as_bytes())?;
+        writer.write_all(body.as_bytes())?;
     }
-    stream.flush()
+    writer.flush()
 }
 
 fn route_lookup_batch(
     state: &SharedState,
     bucket_cache: &mut Option<(usize, Vec<u8>)>,
     ceps: &[String],
-) -> (&'static str, String, u64, u64) {
+) -> RouteResult<'static> {
     if ceps.is_empty() {
-        return (
+        return RouteResult::json(
             "400 Bad Request",
-            "{\"error\":\"no ceps provided\"}".to_owned(),
-            0,
-            0,
+            RespBody::Borrowed("{\"error\":\"no ceps provided\"}"),
         );
     }
     let mut out = String::from("[");
@@ -170,16 +242,17 @@ fn route_lookup_batch(
         }
     }
     out.push(']');
-    ("200 OK", out, hits, misses)
+    let mut r = RouteResult::json("200 OK", RespBody::Owned(out));
+    r.hits = hits;
+    r.misses = misses;
+    r
 }
 
-fn route_exists_batch(ceps: &[String]) -> (&'static str, String, u64, u64) {
+fn route_exists_batch(ceps: &[String]) -> RouteResult<'static> {
     if ceps.is_empty() {
-        return (
+        return RouteResult::json(
             "400 Bad Request",
-            "{\"error\":\"no ceps provided\"}".to_owned(),
-            0,
-            0,
+            RespBody::Borrowed("{\"error\":\"no ceps provided\"}"),
         );
     }
     let mut out = String::from("[");
@@ -207,18 +280,21 @@ fn route_exists_batch(ceps: &[String]) -> (&'static str, String, u64, u64) {
         }
     }
     out.push(']');
-    ("200 OK", out, hits, misses)
+    let mut r = RouteResult::json("200 OK", RespBody::Owned(out));
+    r.hits = hits;
+    r.misses = misses;
+    r
 }
 
-fn route_prefix(state: &SharedState, prefix: &str, query: &str) -> (&'static str, String) {
+fn route_prefix(state: &SharedState, prefix: &str, query: &str) -> RouteResult<'static> {
     let limit = query_param(query, "limit")
         .and_then(|s| s.parse::<usize>().ok())
         .unwrap_or(DEFAULT_PREFIX_LIMIT)
         .clamp(1, MAX_PREFIX_LIMIT);
     let Some(rows) = lookup_prefix(prefix, limit) else {
-        return (
+        return RouteResult::json(
             "400 Bad Request",
-            "{\"error\":\"invalid prefix\"}".to_owned(),
+            RespBody::Borrowed("{\"error\":\"invalid prefix\"}"),
         );
     };
     let mut out = String::from("[");
@@ -238,7 +314,250 @@ fn route_prefix(state: &SharedState, prefix: &str, query: &str) -> (&'static str
         ));
     }
     out.push(']');
-    ("200 OK", out)
+    RouteResult::json("200 OK", RespBody::Owned(out))
+}
+
+/// Pure route dispatcher separated from socket I/O for straightforward unit testing.
+pub(crate) fn dispatch_request<'a>(
+    state: &'a SharedState,
+    bucket_cache: &mut Option<(usize, Vec<u8>)>,
+    hdr: &ParsedHeaders,
+    body_str: &str,
+) -> RouteResult<'a> {
+    let method = hdr.method.as_str();
+    let path = hdr.path.as_str();
+    let query = hdr.query.as_str();
+
+    match (method, path) {
+        ("GET" | "HEAD", "/") => {
+            let (content_type, body, etag) = if hdr.wants_html {
+                (
+                    "text/html; charset=utf-8",
+                    RespBody::Borrowed(state.root_html.as_str()),
+                    Some(state.root_html_etag.as_str()),
+                )
+            } else {
+                (
+                    "application/json; charset=utf-8",
+                    RespBody::Borrowed(state.root_json.as_str()),
+                    Some(state.root_etag.as_str()),
+                )
+            };
+            RouteResult {
+                status: "200 OK",
+                content_type,
+                body,
+                etag,
+                cache_control: Some("public, max-age=3600"),
+                hits: 0,
+                misses: 0,
+            }
+        }
+        ("GET" | "HEAD", "/health") => {
+            RouteResult::json("200 OK", RespBody::Borrowed("{\"status\":\"ok\"}"))
+        }
+        ("GET" | "HEAD", "/metrics") => RouteResult {
+            status: "200 OK",
+            content_type: "text/plain; version=0.0.4; charset=utf-8",
+            body: RespBody::Owned(state.metrics.format_prometheus()),
+            etag: None,
+            cache_control: None,
+            hits: 0,
+            misses: 0,
+        },
+        ("GET" | "HEAD", "/stats") => {
+            let b = state.stats_bundle();
+            RouteResult {
+                status: "200 OK",
+                content_type: "application/json; charset=utf-8",
+                body: RespBody::Borrowed(&b.stats_json),
+                etag: Some(&b.stats_etag),
+                cache_control: Some("public, max-age=3600"),
+                hits: 0,
+                misses: 0,
+            }
+        }
+        ("GET" | "HEAD", "/cidades") => {
+            let uf = query_param(query, "uf");
+            let ddd = query_param(query, "ddd").and_then(|v| v.parse::<u8>().ok());
+            let q = query_param(query, "q");
+            let b = state.stats_bundle();
+            if uf.is_none() && ddd.is_none() && q.is_none() {
+                RouteResult {
+                    status: "200 OK",
+                    content_type: "application/json; charset=utf-8",
+                    body: RespBody::Borrowed(&b.cidades_json),
+                    etag: Some(&b.cidades_etag),
+                    cache_control: Some("public, max-age=3600"),
+                    hits: 0,
+                    misses: 0,
+                }
+            } else {
+                let filter = CityFilter {
+                    uf: uf.as_deref(),
+                    ddd,
+                    query: q.as_deref(),
+                    ibge: None,
+                };
+                RouteResult::json(
+                    "200 OK",
+                    RespBody::Owned(format_cidades_filtered(
+                        &state.dict,
+                        &state.cities,
+                        &b.scan,
+                        &filter,
+                    )),
+                )
+            }
+        }
+        ("GET" | "HEAD", p) if p.starts_with("/cidades/") => match p[9..].parse::<u32>() {
+            Err(_) => RouteResult::json(
+                "400 Bad Request",
+                RespBody::Borrowed("{\"error\":\"invalid ibge\"}"),
+            ),
+            Ok(ibge) => {
+                let b = state.stats_bundle();
+                match find_cidade_by_ibge(&state.dict, &state.cities, &b.scan, ibge) {
+                    Some(json) => {
+                        let mut r = RouteResult::json("200 OK", RespBody::Owned(json));
+                        r.hits = 1;
+                        r
+                    }
+                    None => {
+                        let mut r = RouteResult::json(
+                            "404 Not Found",
+                            RespBody::Borrowed("{\"error\":\"not found\"}"),
+                        );
+                        r.misses = 1;
+                        r
+                    }
+                }
+            }
+        },
+        ("GET" | "HEAD", "/openapi.json" | "/swagger.json") => RouteResult {
+            status: "200 OK",
+            content_type: "application/json; charset=utf-8",
+            body: RespBody::Borrowed(&state.openapi_json),
+            etag: Some(&state.openapi_etag),
+            cache_control: Some("public, max-age=3600"),
+            hits: 0,
+            misses: 0,
+        },
+        ("GET" | "HEAD", "/cep") => {
+            if let Some(prefix) = query_param(query, "prefix") {
+                route_prefix(state, &prefix, query)
+            } else {
+                route_lookup_batch(state, bucket_cache, &query_ceps(query))
+            }
+        }
+        ("POST", "/cep") => {
+            route_lookup_batch(state, bucket_cache, &parse_batch_input(body_str))
+        }
+        ("GET" | "HEAD", "/exists") => route_exists_batch(&query_ceps(query)),
+        ("POST", "/exists") => route_exists_batch(&parse_batch_input(body_str)),
+        ("GET" | "HEAD", "/search") => {
+            let q = query_param(query, "q");
+            let uf = query_param(query, "uf");
+            let ddd = query_param(query, "ddd").and_then(|s| s.parse::<u8>().ok());
+            let cidade = query_param(query, "cidade");
+            let ibge = query_param(query, "ibge").and_then(|s| s.parse::<u32>().ok());
+            let limit = query_param(query, "limit")
+                .and_then(|s| s.parse::<usize>().ok())
+                .unwrap_or(20)
+                .clamp(1, 200);
+            let filter = SearchFilter {
+                query: q.as_deref().filter(|s| !s.trim().is_empty()),
+                uf: uf.as_deref().filter(|s| !s.trim().is_empty()),
+                ddd,
+                cidade: cidade.as_deref().filter(|s| !s.trim().is_empty()),
+                ibge,
+            };
+            if filter.query.is_none() && !filter.has_city_filter() {
+                RouteResult::json(
+                    "400 Bad Request",
+                    RespBody::Borrowed("{\"error\":\"missing q or filter parameter\"}"),
+                )
+            } else {
+                let items = cep_core::search_ceps(
+                    &filter,
+                    &state.dict,
+                    &state.cities,
+                    limit,
+                    OutputFormat::Json,
+                );
+                RouteResult::json("200 OK", RespBody::Owned(format!("[{}]", items.join(","))))
+            }
+        }
+        ("GET" | "HEAD", p) if p.starts_with("/cep/") => {
+            let arg = &p[5..];
+            match parse_cep(arg) {
+                None => {
+                    let mut r =
+                        RouteResult::json("400 Bad Request", RespBody::Owned(format_null(arg)));
+                    r.misses = 1;
+                    r
+                }
+                Some((cep, digits_buf)) => {
+                    let digits = std::str::from_utf8(&digits_buf).unwrap();
+                    if !cep_exists(cep) {
+                        let mut r = RouteResult::json(
+                            "404 Not Found",
+                            RespBody::Owned(format_null(digits)),
+                        );
+                        r.misses = 1;
+                        r
+                    } else {
+                        let mut r = RouteResult::json(
+                            "200 OK",
+                            RespBody::Owned(format_lookup_json(
+                                &state.dict,
+                                &state.cities,
+                                bucket_cache,
+                                cep,
+                                digits,
+                            )),
+                        );
+                        r.hits = 1;
+                        r
+                    }
+                }
+            }
+        }
+        ("GET" | "HEAD", p) if p.starts_with("/exists/") => {
+            let arg = &p[8..];
+            match parse_cep(arg) {
+                None => {
+                    let mut r = RouteResult::json(
+                        "400 Bad Request",
+                        RespBody::Owned(format!("{{\"cep\":{},\"exists\":false}}", quote(arg))),
+                    );
+                    r.misses = 1;
+                    r
+                }
+                Some((cep, digits_buf)) => {
+                    let digits = std::str::from_utf8(&digits_buf).unwrap();
+                    let ex = cep_exists(cep);
+                    let mut r = RouteResult::json(
+                        if ex { "200 OK" } else { "404 Not Found" },
+                        RespBody::Owned(format!("{{\"cep\":{},\"exists\":{ex}}}", quote(digits))),
+                    );
+                    if ex {
+                        r.hits = 1;
+                    } else {
+                        r.misses = 1;
+                    }
+                    r
+                }
+            }
+        }
+        ("GET" | "HEAD" | "POST", _) => {
+            RouteResult::json("404 Not Found", RespBody::Borrowed("{\"error\":\"not found\"}"))
+        }
+        _ => RouteResult::json(
+            "405 Method Not Allowed",
+            RespBody::Borrowed("{\"error\":\"method not allowed\"}"),
+        ),
+    }
 }
 
 pub fn handle_client(
@@ -297,37 +616,8 @@ pub fn handle_client(
             }
         };
 
-        let mut lines = req.split("\r\n");
-        let first = lines.next().unwrap_or("");
-        let mut parts = first.split_whitespace();
-        let method = parts.next().unwrap_or("");
-        let raw_target = parts.next().unwrap_or("");
-        let version = parts.next().unwrap_or("HTTP/1.1");
-
-        let mut keep_alive = version == "HTTP/1.1";
-        let mut content_len = 0usize;
-        let mut wants_html = false;
-        let mut if_none_match: Option<String> = None;
-        for line in lines {
-            if line.len() >= 11 && line[..11].eq_ignore_ascii_case("connection:") {
-                let val = line[11..].trim();
-                if val.eq_ignore_ascii_case("close") {
-                    keep_alive = false;
-                } else if val.eq_ignore_ascii_case("keep-alive") {
-                    keep_alive = true;
-                }
-            } else if line.len() >= 15 && line[..15].eq_ignore_ascii_case("content-length:") {
-                content_len = line[15..].trim().parse::<usize>().unwrap_or(0);
-            } else if line.len() >= 7 && line[..7].eq_ignore_ascii_case("accept:") {
-                if line[7..].to_ascii_lowercase().contains("text/html") {
-                    wants_html = true;
-                }
-            } else if line.len() >= 14 && line[..14].eq_ignore_ascii_case("if-none-match:") {
-                if_none_match = Some(line[14..].trim().to_owned());
-            }
-        }
-
-        if content_len > MAX_BODY_BYTES {
+        let hdr = parse_http_headers(req);
+        if hdr.content_len > MAX_BODY_BYTES {
             let _ = send_response(
                 &mut stream,
                 "413 Payload Too Large",
@@ -342,7 +632,7 @@ pub fn handle_client(
             return;
         }
 
-        let total_needed = end + content_len;
+        let total_needed = end + hdr.content_len;
         if total_needed > buf.len() {
             buf.resize(total_needed, 0);
         }
@@ -354,22 +644,19 @@ pub fn handle_client(
         }
         let body_str = std::str::from_utf8(&buf[end..total_needed]).unwrap_or("");
 
-        let (path, query) = raw_target.split_once('?').unwrap_or((raw_target, ""));
-        let head_only = method == "HEAD";
-
-        if method == "OPTIONS" && state.cors {
+        if hdr.method == "OPTIONS" && state.cors {
             let _ = send_response(
                 &mut stream,
                 "204 No Content",
                 "text/plain; charset=utf-8",
                 "",
                 true,
-                keep_alive,
+                hdr.keep_alive,
                 true,
                 None,
                 None,
             );
-            if !keep_alive {
+            if !hdr.keep_alive {
                 return;
             }
             let remaining = used - total_needed;
@@ -380,244 +667,27 @@ pub fn handle_client(
             continue;
         }
 
-        let mut content_type = "application/json; charset=utf-8";
-        let mut etag: Option<&str> = None;
-        let mut cache_control: Option<&str> = None;
-        let mut hits = 0u64;
-        let mut misses = 0u64;
-
-        let (status, resp_body): (&'static str, RespBody<'_>) = match (method, path) {
-            ("GET" | "HEAD", "/") => {
-                cache_control = Some("public, max-age=3600");
-                if wants_html {
-                    content_type = "text/html; charset=utf-8";
-                    etag = Some(&state.root_html_etag);
-                    ("200 OK", RespBody::Borrowed(&state.root_html))
-                } else {
-                    etag = Some(&state.root_etag);
-                    ("200 OK", RespBody::Borrowed(&state.root_json))
-                }
-            }
-            ("GET" | "HEAD", "/health") => ("200 OK", RespBody::Borrowed("{\"status\":\"ok\"}")),
-            ("GET" | "HEAD", "/metrics") => {
-                content_type = "text/plain; version=0.0.4; charset=utf-8";
-                ("200 OK", RespBody::Owned(state.metrics.format_prometheus()))
-            }
-            ("GET" | "HEAD", "/stats") => {
-                let b = state.stats_bundle();
-                etag = Some(&b.stats_etag);
-                cache_control = Some("public, max-age=3600");
-                ("200 OK", RespBody::Borrowed(&b.stats_json))
-            }
-            ("GET" | "HEAD", "/cidades") => {
-                let uf = query_param(query, "uf");
-                let ddd = query_param(query, "ddd").and_then(|v| v.parse::<u8>().ok());
-                let q = query_param(query, "q");
-                let b = state.stats_bundle();
-                if uf.is_none() && ddd.is_none() && q.is_none() {
-                    etag = Some(&b.cidades_etag);
-                    cache_control = Some("public, max-age=3600");
-                    ("200 OK", RespBody::Borrowed(&b.cidades_json))
-                } else {
-                    let filter = CityFilter {
-                        uf: uf.as_deref(),
-                        ddd,
-                        query: q.as_deref(),
-                        ibge: None,
-                    };
-                    (
-                        "200 OK",
-                        RespBody::Owned(format_cidades_filtered(
-                            &state.dict,
-                            &state.cities,
-                            &b.scan,
-                            &filter,
-                        )),
-                    )
-                }
-            }
-            ("GET" | "HEAD", p) if p.starts_with("/cidades/") => {
-                let arg = &p[9..];
-                match arg.parse::<u32>() {
-                    Err(_) => (
-                        "400 Bad Request",
-                        RespBody::Borrowed("{\"error\":\"invalid ibge\"}"),
-                    ),
-                    Ok(ibge) => {
-                        let b = state.stats_bundle();
-                        match find_cidade_by_ibge(&state.dict, &state.cities, &b.scan, ibge) {
-                            Some(json) => {
-                                hits = 1;
-                                ("200 OK", RespBody::Owned(json))
-                            }
-                            None => {
-                                misses = 1;
-                                (
-                                    "404 Not Found",
-                                    RespBody::Borrowed("{\"error\":\"not found\"}"),
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-            ("GET" | "HEAD", "/openapi.json" | "/swagger.json") => {
-                etag = Some(&state.openapi_etag);
-                cache_control = Some("public, max-age=3600");
-                ("200 OK", RespBody::Borrowed(&state.openapi_json))
-            }
-            ("GET" | "HEAD", "/cep") => {
-                if let Some(prefix) = query_param(query, "prefix") {
-                    let (st, body) = route_prefix(state, &prefix, query);
-                    (st, RespBody::Owned(body))
-                } else {
-                    let (st, body, h, m) =
-                        route_lookup_batch(state, bucket_cache, &query_ceps(query));
-                    hits = h;
-                    misses = m;
-                    (st, RespBody::Owned(body))
-                }
-            }
-            ("POST", "/cep") => {
-                let (st, body, h, m) =
-                    route_lookup_batch(state, bucket_cache, &parse_batch_input(body_str));
-                hits = h;
-                misses = m;
-                (st, RespBody::Owned(body))
-            }
-            ("GET" | "HEAD", "/exists") => {
-                let (st, body, h, m) = route_exists_batch(&query_ceps(query));
-                hits = h;
-                misses = m;
-                (st, RespBody::Owned(body))
-            }
-            ("POST", "/exists") => {
-                let (st, body, h, m) = route_exists_batch(&parse_batch_input(body_str));
-                hits = h;
-                misses = m;
-                (st, RespBody::Owned(body))
-            }
-            ("GET" | "HEAD", "/search") => {
-                let q = query_param(query, "q");
-                let uf = query_param(query, "uf");
-                let ddd = query_param(query, "ddd").and_then(|s| s.parse::<u8>().ok());
-                let cidade = query_param(query, "cidade");
-                let ibge = query_param(query, "ibge").and_then(|s| s.parse::<u32>().ok());
-                let limit = query_param(query, "limit")
-                    .and_then(|s| s.parse::<usize>().ok())
-                    .unwrap_or(20)
-                    .clamp(1, 200);
-                let filter = cep_core::SearchFilter {
-                    query: q.as_deref().filter(|s| !s.trim().is_empty()),
-                    uf: uf.as_deref().filter(|s| !s.trim().is_empty()),
-                    ddd,
-                    cidade: cidade.as_deref().filter(|s| !s.trim().is_empty()),
-                    ibge,
-                };
-                if filter.query.is_none() && !filter.has_city_filter() {
-                    (
-                        "400 Bad Request",
-                        RespBody::Borrowed("{\"error\":\"missing q or filter parameter\"}"),
-                    )
-                } else {
-                    let items = cep_core::search_ceps(
-                        &filter,
-                        &state.dict,
-                        &state.cities,
-                        limit,
-                        OutputFormat::Json,
-                    );
-                    ("200 OK", RespBody::Owned(format!("[{}]", items.join(","))))
-                }
-            }
-            ("GET" | "HEAD", p) if p.starts_with("/cep/") => {
-                let arg = &p[5..];
-                match parse_cep(arg) {
-                    None => {
-                        misses = 1;
-                        ("400 Bad Request", RespBody::Owned(format_null(arg)))
-                    }
-                    Some((cep, digits_buf)) => {
-                        let digits = std::str::from_utf8(&digits_buf).unwrap();
-                        if !cep_exists(cep) {
-                            misses = 1;
-                            ("404 Not Found", RespBody::Owned(format_null(digits)))
-                        } else {
-                            hits = 1;
-                            (
-                                "200 OK",
-                                RespBody::Owned(format_lookup_json(
-                                    &state.dict,
-                                    &state.cities,
-                                    bucket_cache,
-                                    cep,
-                                    digits,
-                                )),
-                            )
-                        }
-                    }
-                }
-            }
-            ("GET" | "HEAD", p) if p.starts_with("/exists/") => {
-                let arg = &p[8..];
-                match parse_cep(arg) {
-                    None => {
-                        misses = 1;
-                        (
-                            "400 Bad Request",
-                            RespBody::Owned(format!("{{\"cep\":{},\"exists\":false}}", quote(arg))),
-                        )
-                    }
-                    Some((cep, digits_buf)) => {
-                        let digits = std::str::from_utf8(&digits_buf).unwrap();
-                        if cep_exists(cep) {
-                            hits = 1;
-                            (
-                                "200 OK",
-                                RespBody::Owned(format!(
-                                    "{{\"cep\":{},\"exists\":true}}",
-                                    quote(digits)
-                                )),
-                            )
-                        } else {
-                            misses = 1;
-                            (
-                                "404 Not Found",
-                                RespBody::Owned(format!(
-                                    "{{\"cep\":{},\"exists\":false}}",
-                                    quote(digits)
-                                )),
-                            )
-                        }
-                    }
-                }
-            }
-            ("GET" | "HEAD" | "POST", _) => (
-                "404 Not Found",
-                RespBody::Borrowed("{\"error\":\"not found\"}"),
-            ),
-            _ => (
-                "405 Method Not Allowed",
-                RespBody::Borrowed("{\"error\":\"method not allowed\"}"),
-            ),
-        };
-
+        let result = dispatch_request(state, bucket_cache, &hdr, body_str);
+        let head_only = hdr.method == "HEAD";
         let not_modified = matches!(
-            (status, etag, if_none_match.as_deref()),
+            (result.status, result.etag, hdr.if_none_match.as_deref()),
             ("200 OK", Some(tag), Some(inm)) if inm == tag || inm == "*"
         );
         let (final_status, final_body) = if not_modified {
             ("304 Not Modified", "")
         } else {
-            (status, resp_body.as_str())
+            (result.status, result.body.as_str())
         };
 
         state.metrics.requests.fetch_add(1, Ordering::Relaxed);
-        if hits > 0 {
-            state.metrics.hits.fetch_add(hits, Ordering::Relaxed);
+        if result.hits > 0 {
+            state.metrics.hits.fetch_add(result.hits, Ordering::Relaxed);
         }
-        if misses > 0 {
-            state.metrics.misses.fetch_add(misses, Ordering::Relaxed);
+        if result.misses > 0 {
+            state
+                .metrics
+                .misses
+                .fetch_add(result.misses, Ordering::Relaxed);
         }
         if final_status.starts_with('4') || final_status.starts_with('5') {
             state.metrics.errors.fetch_add(1, Ordering::Relaxed);
@@ -630,19 +700,19 @@ pub fn handle_client(
         if send_response(
             &mut stream,
             final_status,
-            content_type,
+            result.content_type,
             final_body,
             head_only || not_modified,
-            keep_alive,
+            hdr.keep_alive,
             state.cors,
-            etag,
-            cache_control,
+            result.etag,
+            result.cache_control,
         )
         .is_err()
         {
             return;
         }
-        if !keep_alive {
+        if !hdr.keep_alive {
             return;
         }
 

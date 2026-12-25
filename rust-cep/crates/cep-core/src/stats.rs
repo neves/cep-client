@@ -20,6 +20,36 @@ pub struct CityFilter<'a> {
     pub ibge: Option<u32>,
 }
 
+impl CityFilter<'_> {
+    pub fn is_empty(&self) -> bool {
+        self.uf.is_none() && self.ddd.is_none() && self.query.is_none() && self.ibge.is_none()
+    }
+}
+
+/// Shared predicate used by both `cidades` filtering and `search` city filtering.
+pub fn city_matches(
+    dict: &[u8],
+    c: &City,
+    ibge: Option<u32>,
+    ddd: Option<u8>,
+    uf_upper: Option<&str>,
+    query_folded: Option<&str>,
+) -> bool {
+    if ibge.is_some_and(|code| c.ibge != code) {
+        return false;
+    }
+    if ddd.is_some_and(|d| c.ddd != d) {
+        return false;
+    }
+    if uf_upper.is_some_and(|uf| !text(dict, c.uf).eq_ignore_ascii_case(uf)) {
+        return false;
+    }
+    if query_folded.is_some_and(|q| !fold_ascii(text(dict, c.municipio)).contains(q)) {
+        return false;
+    }
+    true
+}
+
 /// Single-pass scan over all compressed row buckets, shared by `/stats` and `/cidades`.
 pub fn scan_city_stats(city_count: usize) -> CityScan {
     let mut counts = vec![0usize; city_count];
@@ -104,30 +134,19 @@ pub fn format_cidades_filtered(
     let uf_upper = filter.uf.map(|u| u.to_ascii_uppercase());
     let q_folded = filter.query.map(fold_ascii);
 
-    let mut out = String::with_capacity(if filter.uf.is_some() || filter.ddd.is_some() || filter.query.is_some() || filter.ibge.is_some() { 4096 } else { 512 * 1024 });
+    let mut out = String::with_capacity(if filter.is_empty() { 512 * 1024 } else { 4096 });
     out.push('[');
     let mut first = true;
     for (i, c) in cities.iter().enumerate() {
-        if let Some(ibge) = filter.ibge {
-            if c.ibge != ibge {
-                continue;
-            }
-        }
-        if let Some(ddd) = filter.ddd {
-            if c.ddd != ddd {
-                continue;
-            }
-        }
-        if let Some(ref uf) = uf_upper {
-            if !text(dict, c.uf).eq_ignore_ascii_case(uf) {
-                continue;
-            }
-        }
-        if let Some(ref q) = q_folded {
-            let name = fold_ascii(text(dict, c.municipio));
-            if !name.contains(q.as_str()) {
-                continue;
-            }
+        if !city_matches(
+            dict,
+            c,
+            filter.ibge,
+            filter.ddd,
+            uf_upper.as_deref(),
+            q_folded.as_deref(),
+        ) {
+            continue;
         }
         if !first {
             out.push(',');

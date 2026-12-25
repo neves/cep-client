@@ -16,6 +16,6 @@ pub use format::{
 pub use lookup::{load_cities, lookup_name, lookup_prefix, lookup_row, parse_cep_prefix, City};
 pub use search::{search_ceps, SearchFilter};
 pub use stats::{
-    compute_cidades_json, compute_stats_json, find_cidade_by_ibge, fold_ascii,
+    city_matches, compute_cidades_json, compute_stats_json, find_cidade_by_ibge, fold_ascii,
     format_cidades_filtered, format_stats_json, scan_city_stats, CityFilter, CityScan,
 };

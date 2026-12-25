@@ -35,15 +35,15 @@ pub fn csv_field(s: &str) -> String {
 }
 
 pub fn format_null(cep: &str) -> String {
-    format!(
-        "{{\"cep\":{},\"municipio\":null,\"uf\":null,\"codigoIbge\":null,\"ddd\":null,\"logradouro\":null,\"bairro\":null}}",
-        quote(cep)
-    )
+    format_null_with(cep, OutputFormat::Json)
 }
 
 pub fn format_null_with(cep: &str, fmt: OutputFormat) -> String {
     match fmt {
-        OutputFormat::Json => format_null(cep),
+        OutputFormat::Json => format!(
+            "{{\"cep\":{},\"municipio\":null,\"uf\":null,\"codigoIbge\":null,\"ddd\":null,\"logradouro\":null,\"bairro\":null}}",
+            quote(cep)
+        ),
         OutputFormat::Pretty => format!(
             "{{\n  \"cep\": {},\n  \"municipio\": null,\n  \"uf\": null,\n  \"codigoIbge\": null,\n  \"ddd\": null,\n  \"logradouro\": null,\n  \"bairro\": null\n}}",
             quote(cep)
@@ -69,7 +69,7 @@ pub fn format_row_fields(
     let bai_opt = lookup_name(hi, true);
 
     match fmt {
-        OutputFormat::Json => {
+        OutputFormat::Json | OutputFormat::Pretty => {
             let logradouro = log_opt
                 .as_deref()
                 .map(quote)
@@ -78,59 +78,47 @@ pub fn format_row_fields(
                 .as_deref()
                 .map(quote)
                 .unwrap_or_else(|| "null".to_owned());
-            format!(
-                "{{\"cep\":{},\"municipio\":{},\"uf\":{},\"codigoIbge\":{},\"ddd\":{},\"logradouro\":{},\"bairro\":{}}}",
-                quote(digits),
-                quote(municipio),
-                quote(uf),
-                c.ibge,
-                c.ddd,
-                logradouro,
-                bairro
-            )
+            if fmt == OutputFormat::Json {
+                format!(
+                    "{{\"cep\":{},\"municipio\":{},\"uf\":{},\"codigoIbge\":{},\"ddd\":{},\"logradouro\":{},\"bairro\":{}}}",
+                    quote(digits),
+                    quote(municipio),
+                    quote(uf),
+                    c.ibge,
+                    c.ddd,
+                    logradouro,
+                    bairro
+                )
+            } else {
+                format!(
+                    "{{\n  \"cep\": {},\n  \"municipio\": {},\n  \"uf\": {},\n  \"codigoIbge\": {},\n  \"ddd\": {},\n  \"logradouro\": {},\n  \"bairro\": {}\n}}",
+                    quote(digits),
+                    quote(municipio),
+                    quote(uf),
+                    c.ibge,
+                    c.ddd,
+                    logradouro,
+                    bairro
+                )
+            }
         }
-        OutputFormat::Pretty => {
-            let logradouro = log_opt
-                .as_deref()
-                .map(quote)
-                .unwrap_or_else(|| "null".to_owned());
-            let bairro = bai_opt
-                .as_deref()
-                .map(quote)
-                .unwrap_or_else(|| "null".to_owned());
-            format!(
-                "{{\n  \"cep\": {},\n  \"municipio\": {},\n  \"uf\": {},\n  \"codigoIbge\": {},\n  \"ddd\": {},\n  \"logradouro\": {},\n  \"bairro\": {}\n}}",
-                quote(digits),
-                quote(municipio),
-                quote(uf),
-                c.ibge,
-                c.ddd,
-                logradouro,
-                bairro
-            )
-        }
-        OutputFormat::Tsv => {
-            let logradouro = log_opt.unwrap_or_default();
-            let bairro = bai_opt.unwrap_or_default();
-            format!(
-                "{digits}\t{municipio}\t{uf}\t{}\t{}\t{logradouro}\t{bairro}",
-                c.ibge, c.ddd
-            )
-        }
-        OutputFormat::Csv => {
-            let logradouro = log_opt.unwrap_or_default();
-            let bairro = bai_opt.unwrap_or_default();
-            format!(
-                "{},{},{},{},{},{},{}",
-                csv_field(digits),
-                csv_field(municipio),
-                csv_field(uf),
-                c.ibge,
-                c.ddd,
-                csv_field(&logradouro),
-                csv_field(&bairro)
-            )
-        }
+        OutputFormat::Tsv => format!(
+            "{digits}\t{municipio}\t{uf}\t{}\t{}\t{}\t{}",
+            c.ibge,
+            c.ddd,
+            log_opt.unwrap_or_default(),
+            bai_opt.unwrap_or_default()
+        ),
+        OutputFormat::Csv => format!(
+            "{},{},{},{},{},{},{}",
+            csv_field(digits),
+            csv_field(municipio),
+            csv_field(uf),
+            c.ibge,
+            c.ddd,
+            csv_field(&log_opt.unwrap_or_default()),
+            csv_field(&bai_opt.unwrap_or_default())
+        ),
     }
 }
 
@@ -141,8 +129,7 @@ pub fn format_lookup_json(
     cep: usize,
     digits: &str,
 ) -> String {
-    let (ci, si, hi) = lookup_row(cep, bucket_cache).unwrap();
-    format_row_fields(dict, cities, digits, ci, si, hi, OutputFormat::Json)
+    format_lookup_with(dict, cities, bucket_cache, cep, digits, OutputFormat::Json)
 }
 
 pub fn format_lookup_with(
