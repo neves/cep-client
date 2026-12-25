@@ -1,10 +1,15 @@
+[workspace]
+members = [".", "crates/cep-core", "crates/cep-http"]
+resolver = "2"
+
 [package]
 name = "cep"
 version = "0.0.1"
 edition = "2021"
 
 [dependencies]
-zstd = "0.13"
+cep-core = { path = "crates/cep-core" }
+cep-http = { path = "crates/cep-http" }
 
 [dev-dependencies]
 flate2 = "1"

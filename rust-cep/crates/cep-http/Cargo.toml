@@ -1,0 +1,7 @@
+[package]
+name = "cep-http"
+version = "0.0.1"
+edition = "2021"
+
+[dependencies]
+cep-core = { path = "../cep-core" }

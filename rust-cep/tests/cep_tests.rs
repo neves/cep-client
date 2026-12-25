@@ -185,6 +185,42 @@ fn real_binary_smoke_test() {
         .unwrap();
     assert_eq!(l.status.code(), Some(0));
     assert_eq!(String::from_utf8(l.stdout).unwrap().lines().count(), 2);
+
+    let s = Command::new(exe).arg("stats").output().unwrap();
+    assert_eq!(s.status.code(), Some(0));
+    assert!(s.stderr.is_empty());
+    let s_val: serde_json::Value = serde_json::from_slice(&s.stdout).unwrap();
+    assert_eq!(s_val["totalCities"], 5571);
+    assert_eq!(s_val["totalStates"], 27);
+
+    let c = Command::new(exe).arg("cidades").output().unwrap();
+    assert_eq!(c.status.code(), Some(0));
+    assert!(c.stderr.is_empty());
+    let c_val: serde_json::Value = serde_json::from_slice(&c.stdout).unwrap();
+    assert_eq!(c_val.as_array().unwrap().len(), 5571);
+}
+
+#[test]
+fn cli_stats_and_cidades_match_server_helpers() {
+    let (dict, cities) = load_cities();
+    let expected_stats = cep::server::compute_stats_json(&dict, &cities);
+    let expected_cidades = cep::server::compute_cidades_json(&dict, &cities);
+
+    let (rc_s, out_s, err_s) = cli("cep", &["stats"]);
+    assert_eq!(rc_s, 0);
+    assert!(err_s.is_empty());
+    assert_eq!(out_s, format!("{expected_stats}\n"));
+
+    let (rc_c, out_c, err_c) = cli("cep", &["cidades"]);
+    assert_eq!(rc_c, 0);
+    assert!(err_c.is_empty());
+    assert_eq!(out_c, format!("{expected_cidades}\n"));
+
+    // In cep-exists mode, "stats" and "cidades" remain invalid CEP inputs
+    let (rc_ex, out_ex, err_ex) = cli("cep-exists", &["stats", "cidades"]);
+    assert_eq!(rc_ex, 1);
+    assert!(err_ex.is_empty());
+    assert_eq!(out_ex, "stats\ncidades\n");
 }
 
 #[test]

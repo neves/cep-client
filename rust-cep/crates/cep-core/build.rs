@@ -27,8 +27,9 @@ fn format_iso_utc(secs: u64) -> String {
 }
 
 fn main() {
-    println!("cargo:rerun-if-changed=data/rows.zst");
-    let ts = fs::metadata("data/rows.zst")
+    let rows_path = "../../data/rows.zst";
+    println!("cargo:rerun-if-changed={rows_path}");
+    let ts = fs::metadata(rows_path)
         .and_then(|m| m.modified())
         .ok()
         .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
