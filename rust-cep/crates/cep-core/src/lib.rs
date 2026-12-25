@@ -3,7 +3,6 @@ pub mod codec;
 pub mod data;
 pub mod format;
 pub mod lookup;
-#[cfg(feature = "search")]
 pub mod search;
 pub mod stats;
 
@@ -15,8 +14,7 @@ pub use format::{
     format_row_fields, quote, OutputFormat,
 };
 pub use lookup::{load_cities, lookup_name, lookup_prefix, lookup_row, parse_cep_prefix, City};
-#[cfg(feature = "search")]
-pub use search::search_ceps;
+pub use search::{search_ceps, SearchFilter};
 pub use stats::{
     compute_cidades_json, compute_stats_json, find_cidade_by_ibge, fold_ascii,
     format_cidades_filtered, format_stats_json, scan_city_stats, CityFilter, CityScan,

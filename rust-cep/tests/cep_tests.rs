@@ -283,14 +283,32 @@ fn cli_stats_and_cidades_match_core_helpers() {
     assert_eq!(out_ex, "stats\ncidades\n");
 }
 
-#[cfg(feature = "search")]
 #[test]
-fn text_search_finds_praca_da_se() {
+fn text_search_with_filters() {
     let (rc, out, err) = cli("cep", &["search", "Praca da Se", "--limit", "5"]);
     assert_eq!(rc, 0);
     assert!(err.is_empty());
     assert!(!out.trim().is_empty());
     assert!(out.contains("01001001") || out.contains("Praça da Sé"));
+
+    let (rc, out, err) = cli(
+        "cep",
+        &["search", "Maringa", "--uf", "PR", "--ddd", "44", "--cidade", "maringa", "--limit", "3"],
+    );
+    assert_eq!(rc, 0);
+    assert!(err.is_empty());
+    let lines: Vec<&str> = out.lines().collect();
+    assert_eq!(lines.len(), 3);
+    assert!(lines.iter().all(|l| l.contains("\"municipio\":\"Maringá\"") && l.contains("\"uf\":\"PR\"")));
+
+    let (rc, out, err) = cli("cep", &["search", "--ibge", "3550308", "--limit", "2"]);
+    assert_eq!(rc, 0);
+    assert!(err.is_empty());
+    assert_eq!(out.lines().count(), 2);
+
+    let (rc, _, err) = cli("cep", &["search"]);
+    assert_eq!(rc, 1);
+    assert!(!err.is_empty());
 }
 
 #[test]

@@ -216,6 +216,20 @@ fn live_server_routes_and_features() {
     assert!(body.contains("cep_http_requests_total"));
     assert!(body.contains("cep_http_hits_total"));
 
+    // /search with filters
+    let (st, body) = http_req(
+        addr,
+        "GET /search?q=Maringa&uf=PR&ddd=44&cidade=maringa&limit=3 HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n",
+    );
+    assert_eq!(st, 200);
+    let s_arr: serde_json::Value = serde_json::from_str(&body).unwrap();
+    let s_items = s_arr.as_array().unwrap();
+    assert_eq!(s_items.len(), 3);
+    assert!(s_items.iter().all(|i| i["municipio"] == "Maringá" && i["uf"] == "PR"));
+
+    let (st, _) = http_req(addr, "GET /search HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n");
+    assert_eq!(st, 400);
+
     // /openapi.json and /swagger.json
     for route in ["/openapi.json", "/swagger.json"] {
         let (st, body) = http_req(
@@ -226,6 +240,7 @@ fn live_server_routes_and_features() {
         let schema: serde_json::Value = serde_json::from_str(&body).unwrap();
         assert_eq!(schema["openapi"], "3.0.3");
         assert!(schema["paths"].as_object().unwrap().contains_key("/metrics"));
+        assert!(schema["paths"].as_object().unwrap().contains_key("/search"));
     }
 
     // 404 and 405

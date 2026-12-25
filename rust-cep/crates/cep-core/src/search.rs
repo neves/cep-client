@@ -6,6 +6,21 @@ use crate::format::{format_row_fields, OutputFormat};
 use crate::lookup::City;
 use crate::stats::fold_ascii;
 
+#[derive(Debug, Default, Clone, Copy)]
+pub struct SearchFilter<'a> {
+    pub query: Option<&'a str>,
+    pub uf: Option<&'a str>,
+    pub ddd: Option<u8>,
+    pub cidade: Option<&'a str>,
+    pub ibge: Option<u32>,
+}
+
+impl SearchFilter<'_> {
+    pub fn has_city_filter(&self) -> bool {
+        self.uf.is_some() || self.ddd.is_some() || self.cidade.is_some() || self.ibge.is_some()
+    }
+}
+
 fn find_matching_name_ids(query_folded: &str, hood: bool) -> HashSet<usize> {
     let street_count = u32at(NAMES_INDEX, 0);
     let hood_count = u32at(NAMES_INDEX, 4);
@@ -46,31 +61,86 @@ fn find_matching_name_ids(query_folded: &str, hood: bool) -> HashSet<usize> {
     matched
 }
 
-/// Stream-scan streets, neighborhoods, and city names without any extra embedded index file.
+/// Stream-scan streets, neighborhoods, and city names with optional UF/DDD/city/IBGE filters.
 pub fn search_ceps(
-    query: &str,
+    filter: &SearchFilter<'_>,
     dict: &[u8],
     cities: &[City],
     limit: usize,
     fmt: OutputFormat,
 ) -> Vec<String> {
-    let q_folded = fold_ascii(query.trim());
-    if q_folded.is_empty() || limit == 0 {
+    if limit == 0 {
         return Vec::new();
     }
 
-    let street_ids = find_matching_name_ids(&q_folded, false);
-    let hood_ids = find_matching_name_ids(&q_folded, true);
-    let mut city_ids = HashSet::new();
-    for (i, c) in cities.iter().enumerate() {
-        if fold_ascii(text(dict, c.municipio)).contains(&q_folded) {
-            city_ids.insert(i + 1);
+    let q_folded = filter
+        .query
+        .map(|q| fold_ascii(q.trim()))
+        .filter(|q| !q.is_empty());
+    let has_city_filter = filter.has_city_filter();
+
+    if q_folded.is_none() && !has_city_filter {
+        return Vec::new();
+    }
+
+    let uf_upper = filter.uf.map(|u| u.to_ascii_uppercase());
+    let cidade_folded = filter.cidade.map(|c| fold_ascii(c.trim()));
+
+    let allowed_cities: Option<HashSet<usize>> = if has_city_filter {
+        let mut set = HashSet::new();
+        for (i, c) in cities.iter().enumerate() {
+            if let Some(ibge) = filter.ibge {
+                if c.ibge != ibge {
+                    continue;
+                }
+            }
+            if let Some(ddd) = filter.ddd {
+                if c.ddd != ddd {
+                    continue;
+                }
+            }
+            if let Some(ref uf) = uf_upper {
+                if !text(dict, c.uf).eq_ignore_ascii_case(uf) {
+                    continue;
+                }
+            }
+            if let Some(ref cid) = cidade_folded {
+                if !fold_ascii(text(dict, c.municipio)).contains(cid.as_str()) {
+                    continue;
+                }
+            }
+            set.insert(i + 1);
         }
-    }
+        if set.is_empty() {
+            return Vec::new();
+        }
+        Some(set)
+    } else {
+        None
+    };
 
-    if street_ids.is_empty() && hood_ids.is_empty() && city_ids.is_empty() {
-        return Vec::new();
-    }
+    let (street_ids, hood_ids, query_city_ids) = if let Some(ref qf) = q_folded {
+        let s_ids = find_matching_name_ids(qf, false);
+        let h_ids = find_matching_name_ids(qf, true);
+        let mut c_ids = HashSet::new();
+        for (i, c) in cities.iter().enumerate() {
+            let id = i + 1;
+            if let Some(ref allowed) = allowed_cities {
+                if !allowed.contains(&id) {
+                    continue;
+                }
+            }
+            if fold_ascii(text(dict, c.municipio)).contains(qf.as_str()) {
+                c_ids.insert(id);
+            }
+        }
+        if s_ids.is_empty() && h_ids.is_empty() && c_ids.is_empty() {
+            return Vec::new();
+        }
+        (s_ids, h_ids, c_ids)
+    } else {
+        (HashSet::new(), HashSet::new(), HashSet::new())
+    };
 
     let mut out = Vec::new();
     let buckets = (ROW_INDEX.len() / 4) - 1;
@@ -87,12 +157,25 @@ pub fn search_ceps(
         for _ in 0..runs {
             let city_id = varint(&rows, &mut q);
             let cnt = varint(&rows, &mut q);
-            let city_hit = city_ids.contains(&city_id);
+            if let Some(ref allowed) = allowed_cities {
+                if !allowed.contains(&city_id) {
+                    for _ in 0..cnt {
+                        number += varint(&rows, &mut q);
+                        let _ = varint(&rows, &mut q);
+                        let _ = varint(&rows, &mut q);
+                    }
+                    continue;
+                }
+            }
+            let match_all_in_city = q_folded.is_none() || query_city_ids.contains(&city_id);
             for _ in 0..cnt {
                 number += varint(&rows, &mut q);
                 let street_id = varint(&rows, &mut q);
                 let hood_id = varint(&rows, &mut q);
-                if city_hit || street_ids.contains(&street_id) || hood_ids.contains(&hood_id) {
+                if match_all_in_city
+                    || street_ids.contains(&street_id)
+                    || hood_ids.contains(&hood_id)
+                {
                     let digits = format!("{number:08}");
                     out.push(format_row_fields(
                         dict, cities, &digits, city_id, street_id, hood_id, fmt,

@@ -8,13 +8,14 @@ pub const HELP_TEXT: &str = "\
 Uso: cep [opções] <cep...>
      cep stats
      cep cidades [--uf <uf>] [--ddd <ddd>] [--q <texto>] [--ibge <ibge>]
+     cep search [<texto>] [--uf <uf>] [--ddd <ddd>] [--cidade <nome>] [--ibge <ibge>] [--limit <n>]
      cep --prefix <prefixo> [--limit <n>]
      cep --serve [--host <host>] [--port <port>] [--cors] [--workers <n>]
 
 Comandos:
   stats              Exibe estatísticas da base em JSON (mesmo formato de /stats)
   cidades            Lista ou filtra cidades em JSON (mesmo formato de /cidades)
-  search <texto>     Busca textual em logradouros/bairros/cidades (requer --features search)
+  search [<texto>]   Busca textual em logradouros/bairros/cidades com filtros opcionais
 
 Opções:
   -e, --exists       Apenas verifica existência (status 0 se todos válidos, 1 se algum inválido)
@@ -324,13 +325,50 @@ pub fn run_cli(
             "cidades" if !exists_mode => {
                 return run_cidades(&raw_args[1..], stdout, stderr);
             }
-            #[cfg(feature = "search")]
             "search" if !exists_mode => {
                 let mut q_parts = Vec::new();
+                let mut uf: Option<String> = None;
+                let mut ddd: Option<u8> = None;
+                let mut cidade: Option<String> = None;
+                let mut ibge: Option<u32> = None;
                 let mut lim = 20usize;
                 let mut i = 1;
                 while i < raw_args.len() {
                     match raw_args[i].as_str() {
+                        "--uf" => {
+                            let Some(v) = raw_args.get(i + 1) else {
+                                let _ = writeln!(stderr, "Falta valor para --uf");
+                                return 1;
+                            };
+                            uf = Some(v.clone());
+                            i += 2;
+                        }
+                        "--ddd" => {
+                            let Some(v) = raw_args.get(i + 1).and_then(|s| s.parse::<u8>().ok())
+                            else {
+                                let _ = writeln!(stderr, "Valor inválido para --ddd");
+                                return 1;
+                            };
+                            ddd = Some(v);
+                            i += 2;
+                        }
+                        "--cidade" => {
+                            let Some(v) = raw_args.get(i + 1) else {
+                                let _ = writeln!(stderr, "Falta valor para --cidade");
+                                return 1;
+                            };
+                            cidade = Some(v.clone());
+                            i += 2;
+                        }
+                        "--ibge" => {
+                            let Some(v) = raw_args.get(i + 1).and_then(|s| s.parse::<u32>().ok())
+                            else {
+                                let _ = writeln!(stderr, "Valor inválido para --ibge");
+                                return 1;
+                            };
+                            ibge = Some(v);
+                            i += 2;
+                        }
                         "--limit" => {
                             lim = raw_args
                                 .get(i + 1)
@@ -357,8 +395,23 @@ pub fn run_cli(
                     }
                 }
                 let q = q_parts.join(" ");
+                let filter = SearchFilter {
+                    query: if q.trim().is_empty() {
+                        None
+                    } else {
+                        Some(q.as_str())
+                    },
+                    uf: uf.as_deref(),
+                    ddd,
+                    cidade: cidade.as_deref(),
+                    ibge,
+                };
+                if filter.query.is_none() && !filter.has_city_filter() {
+                    let _ = writeln!(stderr, "Informe um texto ou filtro (--uf, --ddd, --cidade, --ibge)");
+                    return 1;
+                }
                 let (dict, cities) = load_cities();
-                let items = search_ceps(&q, &dict, &cities, lim, fmt);
+                let items = search_ceps(&filter, &dict, &cities, lim, fmt);
                 for item in items {
                     let _ = writeln!(stdout, "{item}");
                 }

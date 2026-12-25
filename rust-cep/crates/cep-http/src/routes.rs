@@ -497,21 +497,36 @@ pub fn handle_client(
                 misses = m;
                 (st, RespBody::Owned(body))
             }
-            #[cfg(feature = "search")]
             ("GET" | "HEAD", "/search") => {
-                let q = query_param(query, "q").unwrap_or_default();
+                let q = query_param(query, "q");
+                let uf = query_param(query, "uf");
+                let ddd = query_param(query, "ddd").and_then(|s| s.parse::<u8>().ok());
+                let cidade = query_param(query, "cidade");
+                let ibge = query_param(query, "ibge").and_then(|s| s.parse::<u32>().ok());
                 let limit = query_param(query, "limit")
                     .and_then(|s| s.parse::<usize>().ok())
                     .unwrap_or(20)
                     .clamp(1, 200);
-                if q.trim().is_empty() {
+                let filter = cep_core::SearchFilter {
+                    query: q.as_deref().filter(|s| !s.trim().is_empty()),
+                    uf: uf.as_deref().filter(|s| !s.trim().is_empty()),
+                    ddd,
+                    cidade: cidade.as_deref().filter(|s| !s.trim().is_empty()),
+                    ibge,
+                };
+                if filter.query.is_none() && !filter.has_city_filter() {
                     (
                         "400 Bad Request",
-                        RespBody::Borrowed("{\"error\":\"missing q parameter\"}"),
+                        RespBody::Borrowed("{\"error\":\"missing q or filter parameter\"}"),
                     )
                 } else {
-                    let items =
-                        cep_core::search_ceps(&q, &state.dict, &state.cities, limit, OutputFormat::Json);
+                    let items = cep_core::search_ceps(
+                        &filter,
+                        &state.dict,
+                        &state.cities,
+                        limit,
+                        OutputFormat::Json,
+                    );
                     ("200 OK", RespBody::Owned(format!("[{}]", items.join(","))))
                 }
             }
