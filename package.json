@@ -9,7 +9,9 @@
     "dist/index.min.js",
     "dist/index.d.ts",
     "dist/exists.min.js",
-    "dist/exists.d.ts"
+    "dist/exists.d.ts",
+    "dist/range.min.js",
+    "dist/range.d.ts"
   ],
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -21,10 +23,14 @@
     "./exists": {
       "types": "./dist/exists.d.ts",
       "import": "./dist/exists.min.js"
+    },
+    "./range": {
+      "types": "./dist/range.d.ts",
+      "import": "./dist/range.min.js"
     }
   },
   "scripts": {
-    "build": "bun build src/index.ts --target=browser --format=esm --dts --outdir=dist && bun build src/index.ts src/exists.ts --target=browser --format=esm --minify --minify-restructure --entry-naming='[name].min.js' --outdir=dist && bun tools/check-size.ts",
+    "build": "bun build src/index.ts src/range.ts --target=browser --format=esm --dts --outdir=dist && bun build src/index.ts src/exists.ts src/range.ts --target=browser --format=esm --minify --minify-restructure --entry-naming='[name].min.js' --outdir=dist && bun tools/check-size.ts",
     "fmt": "bun fmt --no-script --print-width=100 src test tools 'site/**/*.ts' 'site/**/*.css' '*.json'",
     "lint": "bun lint --no-script src test tools site && bun check",
     "test": "bun test",

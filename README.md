@@ -1,7 +1,6 @@
 # cep-client
 
-Consultas de CEP e endereço no navegador a partir de um único arquivo remoto no formato
-`CEP3`. Módulo ESM em TypeScript, sem dependências de execução. Requer `fetch`,
+Consultas de CEP e endereço no navegador por HTTP Range nos formatos `CEP3` e `range-v1`. Módulo ESM em TypeScript, sem dependências de execução. Requer `fetch`,
 `DecompressionStream("gzip")` e as APIs de streams do navegador.
 
 [Experimente a demonstração](https://neves.github.io/cep-client/) · [Base de CEPs](https://github.com/neves/cep) · [História da compressão e benchmarks](docs/compressao.md)
@@ -11,6 +10,35 @@ Consultas de CEP e endereço no navegador a partir de um único arquivo remoto n
 ```sh
 npm install cep-client
 ```
+
+## Consulta exata em uma requisição
+
+O módulo independente `cep-client/range` lê uma única página de 1.024 bytes do arquivo
+nacional `range-v1.bin`, sem tabela regional nem download inicial. Use esse formato para
+consultas por CEP completo. Para sugestões e buscas por endereço, use a API CEP3 descrita
+abaixo.
+
+```ts
+import { criarClienteRange } from "cep-client/range";
+
+const cliente = criarClienteRange({ url: "/range-v1.bin" });
+const endereco = await cliente.buscarCep("01001-000");
+console.log(endereco?.logradouro, endereco?.siafi);
+```
+
+`buscarCep` aceita oito dígitos, com hífen opcional, e retorna `null` se não encontrar o CEP.
+Uma entrada inválida lança `TypeError` antes de acessar a rede. A opção `fetch` permite
+personalizar o transporte. O tipo `EnderecoRange` contém `cep`, `municipio`, `uf`,
+`codigoIbge`, `ddd`, `siafi`, `logradouro`, `bairro`, `complemento`, `localidade`, `unidade`,
+`tipoLogradouro`, `categoria`, `latitude` e `longitude`. Campos opcionais ausentes valem
+`null`. As coordenadas são aproximadas e SIAFI é numérico.
+
+Gere o [arquivo nacional](https://github.com/neves/cep/blob/main/docs/range.md) com
+`mise exec -- bun run demanda --range` no repositório `cep`. Sirva o arquivo de 256.000.000
+bytes sem recompressão HTTP ou redirecionamento. Para requisições entre origens, permita
+a origem da aplicação e exponha `Content-Range` com `Access-Control-Expose-Headers`.
+O cliente exige status 206 e o intervalo exato. Se receber 200, cancela o corpo e lança
+um erro para evitar baixar o arquivo inteiro.
 
 ## Verificar se um CEP existe
 
